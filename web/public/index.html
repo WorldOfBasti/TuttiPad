@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#183e38" />
+    <title>TuttiPad</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/assets/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/assets/icons/icon-180.png" />
+    <link rel="stylesheet" href="/assets/css/style.css" />
+    <script type="module" src="/assets/js/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="identity">
+        <img src="/assets/icons/icon.svg" alt="" width="32" height="32" />
+        <h1><span id="app-name">TuttiPad</span><span id="document-name"></span></h1>
+      </div>
+      <nav id="tools" aria-label="Dokumentwerkzeuge" hidden>
+        <button id="previous" class="icon" type="button" aria-label="Vorherige Seite" title="Vorherige Seite">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        </button>
+        <form id="jump" aria-label="Zur Seite springen">
+          <input id="page" type="text" inputmode="numeric" autocomplete="off" aria-label="Seitenzahl" />
+          <span aria-hidden="true">/</span> <span id="total"></span>
+        </form>
+        <button id="next" class="icon" type="button" aria-label="Nächste Seite" title="Nächste Seite">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+        </button>
+        <span class="rule" aria-hidden="true"></span>
+        <div id="view-tools" role="group" aria-label="Ansicht">
+          <button id="smaller" class="icon" type="button" aria-label="Verkleinern" title="Verkleinern">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+          </button>
+          <button id="larger" class="icon" type="button" aria-label="Vergrößern" title="Vergrößern">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+          </button>
+          <button id="rotate" class="icon" type="button" aria-label="Ansicht drehen" title="Um 90° drehen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg>
+          </button>
+          <button id="paged" class="icon" type="button" aria-label="Seitenweise blättern" title="Seitenweise blättern" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2v7h14V2M5 22v-7h14v7M3 12h18"/></svg>
+          </button>
+        </div>
+        <button id="fit" class="icon" type="button" aria-label="Ganze Seite" title="Ganze Seite">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14M5 21h14M12 6v12M8 10l4-4 4 4M8 14l4 4 4-4"/></svg>
+        </button>
+        <button id="pen" class="icon" type="button" aria-label="Markieren" title="Markieren" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16 12-12a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1ZM14 6l4 4M4 16l4 4"/></svg>
+        </button>
+      </nav>
+      <div class="actions">
+        <button id="rehearsal" type="button" popovertarget="rehearsal-panel" aria-label="Probe und Einstellungen" title="Probe und Einstellungen" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M16 5a3.5 3.5 0 0 1 0 6.5M18 15q4 1 4 5"/></svg>
+          <span id="participants"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <input id="file" type="file" multiple accept="application/pdf,image/png,image/jpeg"
+          aria-label="Eine Datei oder mehrere Stimmen eines Stücks öffnen" hidden disabled />
+      </div>
+    </header>
+    <div id="incoming" hidden>
+      <span id="incoming-name"></span>
+      <button id="send-incoming" class="primary" type="button">Teilen</button>
+      <button id="drop-incoming" type="button">Verwerfen</button>
+    </div>
+    <div id="error" role="alert" hidden>
+      <span id="message"></span><button id="retry" type="button" hidden>Erneut laden</button><button id="dismiss" type="button" aria-label="Meldung schließen">×</button>
+    </div>
+    <section id="rehearsal-panel" aria-label="Probe">
+      <div class="panel-heading">
+        <strong id="piece-name"></strong>
+        <button class="icon" type="button" popovertarget="rehearsal-panel" popovertargetaction="hide" aria-label="Menü schließen">×</button>
+      </div>
+      <p id="empty">Warte auf Noten.</p>
+      <div id="choices" hidden>
+        <label id="voice-option" hidden>Meine Stimme
+          <select id="voice" aria-label="Meine Stimme"></select>
+        </label>
+        <label id="mode-option" hidden>Blättern
+          <select id="mode" aria-label="Blättern für">
+            <option value="self">Jeder blättert selbst</option>
+            <option value="part">Gleiche PDF folgt</option>
+          </select>
+        </label>
+        <label id="follow-option" hidden><input id="follow" type="checkbox" checked /> Mitblättern</label>
+      </div>
+      <div id="view-slot"></div>
+      <div id="session-actions">
+        <button id="open" class="primary" type="button" aria-label="Noten öffnen" title="Eine Datei oder mehrere Stimmen eines Stücks öffnen" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V5h7l2 3h8v3M3 19l3-8h16l-3 8Z"/></svg>
+          <span id="open-label">Noten öffnen</span>
+        </button>
+        <button id="show-setlist" type="button" hidden>Stückliste</button>
+        <button id="invite" type="button" hidden>Einladen</button>
+        <button id="role" type="button" hidden>Probe leiten</button>
+      </div>
+      <div id="status">
+        <span id="connection" role="status">Verbinde …</span>
+        <span id="offline" role="status" data-state="preparing">Wird vorbereitet …</span>
+      </div>
+    </section>
+    <main id="scroller" aria-label="Notenansicht" tabindex="0">
+      <section id="document" aria-label="Gemeinsame Datei" data-id=""></section>
+    </main>
+    <div id="ink-actions" role="group" aria-label="Persönliche Markierungen" hidden>
+      <button class="icon" type="button" data-tool="pen1" aria-label="Stift 1" title="Stift 1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="pen-tip" d="m4 17 1-4L16 2a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L9 17l-5 1ZM14 4l4 4M5 13l4 4"/></svg>
+      </button>
+      <button class="icon" type="button" data-tool="pen2" aria-label="Stift 2" title="Stift 2">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#pen-tip"/></svg>
+      </button>
+      <button class="icon" type="button" data-tool="pen3" aria-label="Stift 3" title="Stift 3">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#pen-tip"/></svg>
+      </button>
+      <button class="icon" type="button" data-tool="marker" aria-label="Textmarker" title="Textmarker">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 11 10-10 6 6-10 10-6-6Zm1 1-4 4 2 2h3l3-2M3 16l-2 2h4"/></svg>
+      </button>
+      <button class="icon" type="button" id="ink-style" aria-label="Farbe und Strichstärke" title="Farbe und Strichstärke" popovertarget="ink-options">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+      </button>
+      <div id="ink-options" popover>
+        <div id="ink-colors" role="group" aria-label="Farbe"></div>
+        <div id="ink-widths" role="group" aria-label="Strichstärke"></div>
+      </div>
+      <button class="icon" type="button" data-tool="eraser" aria-label="Radierer" title="Radierer – ganze Striche entfernen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 13 10-10a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3L11 21H8l-5-5a2 2 0 0 1 0-3ZM8 8l8 8M11 21h10"/></svg>
+      </button>
+      <span class="rule" aria-hidden="true"></span>
+      <button class="icon" id="undo-ink" type="button" aria-label="Rückgängig" title="Rückgängig">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="undo-arrow" d="M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3"/></svg>
+      </button>
+      <button class="icon" id="redo-ink" type="button" aria-label="Wiederholen" title="Wiederholen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#undo-arrow" transform="translate(24 0) scale(-1 1)"/></svg>
+      </button>
+      <span class="ink-note">Nur auf diesem Gerät</span>
+    </div>
+    <dialog id="invite-dialog" aria-labelledby="invite-heading">
+      <div class="dialog-header">
+        <h2 id="invite-heading">Zur Probe einladen</h2>
+        <button type="button" data-close aria-label="Einladung schließen">×</button>
+      </div>
+      <img id="invite-qr" alt="QR-Code für den Probenbeitritt" width="224" height="224" hidden />
+      <div class="invite-address">
+        <input id="invite-link" type="url" aria-label="Probenlink" readonly />
+        <button id="copy-link" type="button" disabled>Link kopieren</button>
+      </div>
+      <p id="invite-message" role="status"></p>
+    </dialog>
+    <dialog id="setlist-dialog" aria-labelledby="setlist-heading">
+      <div class="dialog-header">
+        <h2 id="setlist-heading">Stückliste</h2>
+        <button type="button" data-close aria-label="Stückliste schließen">×</button>
+      </div>
+      <ol id="setlist" aria-label="Vorbereitete Stücke"></ol>
+      <form id="add-piece">
+        <label>Titel (optional)<input name="title" type="text" maxlength="120" /></label>
+        <label>Noten und Stimmen eines Stücks<input name="files" type="file" multiple required accept="application/pdf,image/png,image/jpeg" /></label>
+        <button type="submit" class="primary">Zur Liste hinzufügen</button>
+      </form>
+      <p role="status"></p>
+    </dialog>
+  </body>
+</html>

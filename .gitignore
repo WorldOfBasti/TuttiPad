@@ -1,0 +1,38 @@
+# Local configuration, keys and certificates
+.env
+.env.*
+!.env.example
+.certs/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+._*
+*.log
+
+# npm and generated browser assets
+node_modules/
+/web/public/assets/vendor/
+/web/public/precache.json
+
+# Test data, browser profiles, reports and router builds
+.profiles/
+playwright-report/
+test-results/
+evidence/
+/mango/*.test
+/mango/src/src
+/mango/src/*.test
+/mango/src/web/*
+!/mango/src/web/.gitkeep
+
+# Local scores, recordings and session files
+*.pdf
+*.m4a
+/meetings/
+/session/

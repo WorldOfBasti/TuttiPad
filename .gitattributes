@@ -1,0 +1,3 @@
+# OpenWrt runs the init script with /bin/sh.
+mango/openwrt/tuttipad.init text eol=lf
+*.png binary

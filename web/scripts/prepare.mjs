@@ -1,0 +1,53 @@
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+
+const web = new URL('../public/', import.meta.url);
+const pdfjs = new URL('../../node_modules/pdfjs-dist/', import.meta.url);
+const vendor = new URL('assets/vendor/', web);
+
+// The service worker and the Mango build share this list. Only include published
+// files, since a synced working copy may contain extra copies in assets/.
+const assets = [
+  '/index.html',
+  '/manifest.webmanifest',
+  '/assets/css/style.css',
+  '/assets/js/app.js',
+  '/assets/js/server-errors.js',
+  '/assets/js/viewer.js',
+  '/assets/js/ink.js',
+  '/assets/js/ink-tools.js',
+  '/assets/js/setlist.js',
+  '/assets/js/shared-files.js',
+  '/assets/js/storage.js',
+  '/assets/icons/icon.svg',
+  '/assets/icons/icon-180.png',
+  '/assets/icons/icon-192.png',
+  '/assets/icons/icon-512.png',
+];
+
+async function addVendorFile(name, source = name) {
+  assets.push('/assets/vendor/' + name);
+  const target = new URL(name, vendor);
+  const bytes = await readFile(new URL(source, pdfjs));
+  // Avoid replacing unchanged files each time the IDE starts a rehearsal.
+  try {
+    if ((await readFile(target)).equals(bytes)) return;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  await writeFile(target, bytes);
+}
+
+await mkdir(vendor, { recursive: true });
+await addVendorFile('pdf.mjs', 'legacy/build/pdf.mjs');
+await addVendorFile('pdf.worker.mjs', 'legacy/build/pdf.worker.mjs');
+await addVendorFile('LICENSE.pdfjs', 'LICENSE');
+for (const dir of ['standard_fonts', 'cmaps', 'wasm']) {
+  const source = new URL(dir + '/', pdfjs);
+  await mkdir(new URL(dir, vendor), { recursive: true });
+  const files = await readdir(source, { withFileTypes: true });
+  for (const file of files) {
+    if (file.isFile()) await addVendorFile(`${dir}/${file.name}`);
+  }
+}
+await writeFile(new URL('precache.json', web), JSON.stringify(assets));
+console.log(`${assets.length} web assets prepared.`);
