@@ -92,6 +92,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V5h7l2 3h8v3M3 19l3-8h16l-3 8Z"/></svg>
           <span id="open-label">Noten öffnen</span>
         </button>
+        <button id="show-usb" type="button" hidden>USB-Noten</button>
         <button id="show-setlist" type="button" hidden>Stückliste</button>
         <button id="invite" type="button" hidden>Einladen</button>
         <button id="role" type="button" hidden>Probe leiten</button>
@@ -147,6 +148,21 @@
         <button id="copy-link" type="button" disabled>Link kopieren</button>
       </div>
       <p id="invite-message" role="status"></p>
+    </dialog>
+    <dialog id="usb-dialog" aria-labelledby="usb-heading">
+      <div class="dialog-header">
+        <h2 id="usb-heading">USB-Noten</h2>
+        <button type="button" data-close aria-label="USB-Noten schließen">×</button>
+      </div>
+      <p data-hint></p>
+      <nav aria-label="Notenordner">
+        <button type="button" data-back>Zurück</button>
+        <strong></strong>
+        <button type="button" data-refresh>Neu laden</button>
+      </nav>
+      <p role="status"></p>
+      <ul aria-label="Ordner und PDFs"></ul>
+      <a target="_blank" rel="noopener noreferrer">Ordner direkt öffnen</a>
     </dialog>
     <dialog id="setlist-dialog" aria-labelledby="setlist-heading">
       <div class="dialog-header">

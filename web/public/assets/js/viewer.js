@@ -3,6 +3,7 @@ import { Ink } from './ink.js';
 pdfjs.GlobalWorkerOptions.workerSrc = '/assets/vendor/pdf.worker.mjs';
 
 const types = ['application/pdf', 'image/png', 'image/jpeg'];
+export const maxFileBytes = 10 * 1024 * 1024;
 const scales = [0.75, 1, 1.25, 1.5, 2];
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 
@@ -53,7 +54,7 @@ export async function validateFiles(files) {
   if (files.reduce((sum, file) => sum + file.size, 0) > 50 * 1024 * 1024) throw new Error('Maximal 50 MiB pro Stück.');
   for (const file of files) {
     if (!types.includes(file.type)) throw new Error('PDF, PNG oder JPEG wählen.');
-    if (!file.size || file.size > 10 * 1024 * 1024) throw new Error('Maximal 10 MiB pro Datei.');
+    if (!file.size || file.size > maxFileBytes) throw new Error('Maximal 10 MiB pro Datei.');
     let source;
     try {
       source = await openSource(await file.arrayBuffer(), file.type);

@@ -1,0 +1,33 @@
+# Sourced after GL.iNet's 10-mount and on installation. No service restart.
+[ "$ACTION" = add ] || return 0
+target=/tmp/run/tuttipad-usb/Noten
+source=
+while read -r dev path fs rest; do
+    case "$dev:$path:$fs" in
+        /dev/sd[a-z]*:/mnt/*:exfat|/dev/sd[a-z]*:/mnt/*:vfat) ;;
+        *) continue ;;
+    esac
+    # /proc/mounts escapes spaces, tabs and backslashes as octal sequences.
+    path=$(printf '%b' "$path")
+    label=${path#/mnt/}
+    case "$label" in ''|.|..|*/*) continue ;; esac
+    [ -d "$path/Noten" ] && [ ! -L "$path/Noten" ] || continue
+    # Multiple score volumes are ambiguous. Leave the library unavailable.
+    if [ -n "$source" ]; then source=; break; fi
+    source=$path/Noten
+done < /proc/mounts
+
+if grep -q " $target " /proc/mounts; then
+    umount -l "$target" || return 1
+    rmdir "$target" || return 1
+fi
+[ -n "$source" ] || return 0
+mkdir -p /tmp/run/tuttipad-usb && mkdir "$target" || return 1
+if ! mount -o bind "$source" "$target"; then
+    rmdir "$target"
+    return 1
+fi
+if ! mount -o remount,bind,ro,nosuid,nodev,noexec "$source" "$target"; then
+    umount -l "$target" && rmdir "$target"
+    return 1
+fi

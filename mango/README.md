@@ -1,5 +1,8 @@
 # TuttiPad on the Mango
 
+For a standalone read-only PDF library on port 18473, see the [USB setup](usb/INSTALLATION.md)
+and [package build](usb/README.md). Only the optional rehearsal below requires a fixed USB path.
+
 The GL-MT300N-V2 (Mango) can host a rehearsal without a computer or an internet connection. This setup was tested with firmware 4.3.28. Open [TuttiPad on port 4173](http://192.168.8.1:4173/) to join. The [router administration page](http://192.168.8.1/) stays on its own port.
 
 **Use only test scores on a trusted network.** The server uses unencrypted HTTP. Anyone on the main network can join, read the current score and take the lead when the role is available.

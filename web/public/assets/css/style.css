@@ -97,6 +97,11 @@ dialog p:empty { display: none; }
 .invite-address { margin-top: 8px; }
 .invite-address button { white-space: nowrap; }
 #invite-qr { display: block; margin: 8px auto; max-width: 100%; height: auto; }
+#usb-dialog nav { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+#usb-dialog strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#usb-dialog ul { list-style: none; padding: 0; display: grid; gap: 6px; max-height: 45dvh; overflow: auto; }
+#usb-dialog li button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+#usb-dialog a { color: var(--accent); }
 #setlist { margin: 12px 0; padding: 0; list-style: none; }
 #setlist li { padding: 6px 0; border-top: 1px solid var(--border); }
 #setlist li > button:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; }

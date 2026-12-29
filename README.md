@@ -17,4 +17,4 @@ npm start
 2. In one tab, select **Probe leiten** → **Noten öffnen** → `e2e/fixtures/demo.pdf`.
 3. In the group menu, choose **Gleiche PDF folgt** and turn a page.
 
-[Mango setup](mango/README.md)
+[Mango rehearsal](mango/README.md) · [USB library setup (German)](mango/usb/INSTALLATION.md)

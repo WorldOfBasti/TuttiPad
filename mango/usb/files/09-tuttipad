@@ -1,0 +1,13 @@
+# GL.iNet's 10-mount looks up the device in /proc/mounts on removal.
+# Detach our second view first, including on removal of the parent disk.
+case "$ACTION:$DEVNAME" in
+    remove:sd[a-z]|remove:sd[a-z][0-9]*) ;;
+    *) return 0 ;;
+esac
+target=/tmp/run/tuttipad-usb/Noten
+while read -r dev path rest; do
+    [ "$path" = "$target" ] || continue
+    case "$dev" in
+        /dev/"$DEVNAME"|/dev/"$DEVNAME"[0-9]*) umount -l "$target" && rmdir "$target" ;;
+    esac
+done < /proc/mounts

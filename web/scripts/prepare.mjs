@@ -16,6 +16,7 @@ const assets = [
   '/assets/js/ink.js',
   '/assets/js/ink-tools.js',
   '/assets/js/setlist.js',
+  '/assets/js/usb.js',
   '/assets/js/shared-files.js',
   '/assets/js/storage.js',
   '/assets/icons/icon.svg',

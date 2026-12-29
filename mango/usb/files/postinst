@@ -1,0 +1,31 @@
+#!/bin/sh
+set -e
+[ -z "${IPKG_INSTROOT:-}" ] || exit 0
+# Reject a modified base or unreviewed module before enabling the listener.
+echo '4bcae4c8c425ecf7b5b895fb97e09c3b10db68242e7c085a1eac87a26980c169  /etc/lighttpd/lighttpd.conf' | sha256sum -c -
+for file in /etc/lighttpd/conf.d/*.conf; do
+    case "${file##*/}" in
+        30-access.conf|30-setenv.conf|30-webdav_min.conf|99-tuttipad.conf) ;;
+        *) echo "Unexpected lighttpd configuration: $file" >&2; exit 1 ;;
+    esac
+done
+/etc/init.d/firewall enabled
+fw4 check
+fw4 reload
+rules=$(nft list chain inet fw4 tuttipad_input)
+echo "$rules" | grep -Fq 'iifname != "br-lan" drop'
+echo "$rules" | grep -Fq 'ip daddr != 192.168.8.1 drop'
+echo "$rules" | grep -Fq 'ip saddr != 192.168.8.0/24 drop'
+ACTION=add
+. /etc/hotplug.d/block/99-tuttipad
+if /etc/init.d/lighttpd running 2>/dev/null; then /etc/init.d/lighttpd stop; fi
+/etc/init.d/lighttpd start
+for n in 1 2 3 4 5; do
+    sleep 1
+    if /etc/init.d/lighttpd running && netstat -lnt | grep -q '0\.0\.0\.0:18473 .*LISTEN'; then
+        /etc/init.d/lighttpd enable
+        exit 0
+    fi
+done
+echo 'TuttiPad: lighttpd failed to start.' >&2
+exit 1

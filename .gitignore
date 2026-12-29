@@ -7,6 +7,8 @@
 *.key
 *.p12
 *.pfx
+*.sec
+/mango/usb/feed
 
 # Editors and operating systems
 .idea/
@@ -19,6 +21,12 @@
 node_modules/
 /web/public/assets/vendor/
 /web/public/precache.json
+
+# USB library builds and Python bytecode
+*.ipk
+TuttiPad-USB.zip
+__pycache__/
+*.pyc
 
 # Test data, browser profiles, reports and router builds
 .profiles/

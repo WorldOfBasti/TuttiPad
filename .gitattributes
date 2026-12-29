@@ -1,3 +1,5 @@
-# OpenWrt runs the init script with /bin/sh.
+# Keep OpenWrt scripts and signed release inputs identical across checkouts.
 mango/openwrt/tuttipad.init text eol=lf
+mango/usb/** text eol=lf
+LICENSE text eol=lf
 *.png binary

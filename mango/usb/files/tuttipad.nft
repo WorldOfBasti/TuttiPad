@@ -1,0 +1,7 @@
+# Evaluated before fw4's ordinary input rules, including user port exceptions.
+chain tuttipad_input {
+    type filter hook input priority -1; policy accept;
+    tcp dport 18473 iifname != "br-lan" drop
+    tcp dport 18473 ip daddr != 192.168.8.1 drop
+    tcp dport 18473 ip saddr != 192.168.8.0/24 drop
+}

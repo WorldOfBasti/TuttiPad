@@ -2,6 +2,7 @@ import { responseError } from './server-errors.js';
 import { readDocument, saveDocument } from './storage.js';
 import { incomingFiles, forgetFiles, shareKey } from './shared-files.js';
 import { validateFiles, Viewer } from './viewer.js';
+import { showUSB, usbSupported } from './usb.js';
 import { Setlist } from './setlist.js';
 import { setupInkTools } from './ink-tools.js';
 
@@ -60,6 +61,8 @@ function updateChrome() {
   $('open').disabled = uploading || changingRole;
   $('open-label').textContent = uploading ? 'Öffnet …' : 'Noten öffnen';
   $('file').disabled = !leader || uploading || changingRole;
+  $('show-usb').hidden = !usbSupported || (connected && !leader);
+  $('show-usb').disabled = uploading || changingRole;
   $('show-setlist').hidden = connected && !leader && !state.canLead;
   setlist.update(connected && (leader || state.canLead) && !uploading && !changingRole);
   $('incoming').hidden = !sharedFiles.length;
@@ -329,6 +332,21 @@ $('role').onclick = async () => {
 };
 
 $('open').onclick = () => $('file').click();
+$('show-usb').onclick = () => {
+  closePanel();
+  const share = connected;
+  showUSB($('usb-dialog'), share, async (name, bytes, signal) => {
+    const file = new File([bytes], name, { type: 'application/pdf' });
+    await validateFiles([file]);
+    if (signal.aborted) return false;
+    if (share) return connected && state.role === 'leader' && publishFiles([file], { prepared: true });
+    if (connected) return false;
+    const id = 'usb-' + crypto.getRandomValues(new Uint32Array(4)).join('-');
+    clearView();
+    await display({ bytes, id, name, mime: file.type }, generation);
+    return true;
+  });
+};
 $('show-setlist').onclick = () => {
   closePanel();
   setlist.show();
@@ -444,7 +462,7 @@ for (const action of ['rotate', 'larger', 'smaller', 'fit', 'paged']) {
 document.addEventListener('keydown', event => {
   if (!current || event.altKey ||
       event.target.closest?.('input, select, textarea, [contenteditable]') || panel.matches(':popover-open') ||
-      inviteDialog.open || $('setlist-dialog').open) return;
+      inviteDialog.open || $('usb-dialog').open || $('setlist-dialog').open) return;
   if (viewer.ink.enabled && (event.ctrlKey || event.metaKey) && /^[zy]$/i.test(event.key)) {
     event.preventDefault();
     if (event.shiftKey || event.key.toLowerCase() === 'y') viewer.ink.redo();

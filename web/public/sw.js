@@ -1,4 +1,4 @@
-const CACHE = 'tuttipad-shell-v16';
+const CACHE = 'tuttipad-shell-v17';
 self.addEventListener('install', (event) =>
   event.waitUntil(
     (async () => {
