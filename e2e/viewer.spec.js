@@ -39,6 +39,43 @@ async function turn(page, value) {
 }
 const pageField = page => page.getByRole('textbox', { name: 'Seitenzahl' });
 
+test('system colours keep the toolbar readable without recolouring PDFs, ink or photos', async ({ browser }) => {
+  const { page, context, errors } = await openPeer(browser, server.url, {
+    viewport: { width: 400, height: 800 }, colorScheme: 'light',
+  });
+  try {
+    const sheet = page.locator('#document .sheet').first();
+    const contrast = (element, scheme) => element.evaluate((el, scheme) => {
+      function luminance(rgb) {
+        const [r, g, b] = rgb.match(/\d+/g).map(n => n / 255)
+          .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }
+      const { color, backgroundColor } = getComputedStyle(el);
+      const [bright, dim] = scheme === 'dark' ? [color, backgroundColor] : [backgroundColor, color];
+      return (luminance(bright) + 0.05) / (luminance(dim) + 0.05);
+    }, scheme);
+    await upload(page);
+    await page.locator('#pen').click();
+    await sheet.locator('.ink').click();
+    await expect(sheet.locator('.ink path')).toHaveCount(1);
+    const header = page.locator('header');
+    expect(await contrast(header, 'light')).toBeGreaterThanOrEqual(4.5);
+    expect(await contrast(pageField(page), 'light')).toBeGreaterThanOrEqual(4.5);
+    const pdf = await sheet.screenshot();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    expect(await contrast(header, 'dark')).toBeGreaterThanOrEqual(4.5);
+    expect(await contrast(pageField(page), 'dark')).toBeGreaterThanOrEqual(4.5);
+    expect(pdf.equals(await sheet.screenshot())).toBe(true);
+
+    await upload(page, await png(page), 'Foto.png', 'image/png');
+    const photo = await sheet.screenshot();
+    await page.emulateMedia({ colorScheme: 'light' });
+    expect(photo.equals(await sheet.screenshot())).toBe(true);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('a PDF with an embedded JPEG keeps its colours and page orientation', async ({ browser }) => {
   const peer = await openPeer(browser, server.url);
   const { page } = peer;
@@ -216,6 +253,34 @@ test('one toolbar leaves the score in place when opening the rehearsal menu on p
   } finally { await context.close(); }
 });
 
+test('portrait and landscape sheets each fit the screen before and after rotation', async ({ browser }) => {
+  const { page, context, errors } = await openPeer(browser, server.url, { viewport: { width: 820, height: 1100 } });
+  try {
+    const score = makePDF([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] >>',
+      ...['595 842', '842 595', '595 842'].map(size =>
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${size}] /Resources << >> >>`),
+    ]);
+    await upload(page, score, 'Mixed.pdf');
+    await turn(page, 2);
+    const canvas = page.locator('canvas[data-page="2"]');
+    await expect(canvas).toBeInViewport({ ratio: 0.99 });
+    const fits = () => page.locator('#scroller').evaluate(el =>
+      [...el.querySelectorAll('.sheet')].every(sheet => Math.abs(sheet.offsetWidth - el.clientWidth) <= 1));
+    await expect.poll(fits).toBe(true);
+    await showRehearsalMenu(page);
+    await page.locator('#rotate').click();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => canvas.evaluate(el => el.height > el.width)).toBe(true);
+    await expect.poll(fits).toBe(true);
+    await page.locator('#fit').click();
+    await expect(canvas).toBeInViewport({ ratio: 0.99 });
+    await expect(pageField(page)).toHaveValue('2');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test('whole page and full width keep the current page, with optional page snapping', async ({ browser }) => {
   const { page, context, errors } = await openPeer(browser, server.url);
   try {
@@ -256,6 +321,37 @@ test('whole page and full width keep the current page, with optional page snappi
     await paged.click();
     await expect(scroller).toHaveCSS('scroll-snap-type', 'none');
     await expect(pageField(page)).toHaveValue('2');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('trackpad momentum does not swallow the next swipe or flip extra pages', async ({ browser }) => {
+  const { page, context, errors } = await openPeer(browser, server.url);
+  try {
+    await upload(page, longScore());
+    await page.locator('#fit').click();
+    await page.locator('#paged').click();
+    const scroller = page.locator('#scroller');
+    let time = 0;
+    // Consecutive swipes can arrive before the previous one stops coasting.
+    async function wheel(deltas, expected) {
+      await scroller.evaluate((el, { deltas, time }) => {
+        for (const deltaY of deltas) {
+          const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true });
+          Object.defineProperty(event, 'timeStamp', { value: time += 20 });
+          el.dispatchEvent(event);
+        }
+      }, { deltas, time });
+      time += deltas.length * 20;
+      await expect(pageField(page)).toHaveValue(String(expected), { timeout: 3000 });
+      await expect(page.locator('.sheet').nth(expected - 1)).toBeInViewport({ ratio: 0.99 });
+    }
+    const swipe = [4, 18, 46, 90, 75, 58, 46, 33, 25, 21, 17, 15, 13, 9, 7, 5, 3, 2, 1, 1];
+    for (const target of [2, 3, 4, 5]) await wheel(swipe, target);
+    await wheel([-12], 4);
+    await wheel([12], 5);
+    await wheel(Array(15).fill(10), 6);
+    await wheel(Array.from({ length: 20 }, (_, i) => 4 + i % 2), 7);
     expect(errors).toEqual([]);
   } finally { await context.close(); }
 });

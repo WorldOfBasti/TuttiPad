@@ -1,4 +1,5 @@
 import * as pdfjs from '../vendor/pdf.mjs';
+import { EventBus, PDFViewer, RenderingStates } from '../vendor/pdf_viewer.mjs';
 import { Ink } from './ink.js';
 import { responseError } from './server-errors.js';
 pdfjs.GlobalWorkerOptions.workerSrc = '/assets/vendor/pdf.worker.mjs';
@@ -13,7 +14,7 @@ async function openSource(bytes, mime) {
     const image = await createImageBitmap(new Blob([bytes], { type: mime }));
     return {
       sizes: [{ width: image.width, height: image.height }],
-      async paint(canvas, angle) {
+      paintImage(canvas, angle = 0) {
         const ctx = canvas.getContext('2d');
         ctx.translate(canvas.width / 2, canvas.height / 2);
         ctx.rotate(angle * Math.PI / 180);
@@ -42,26 +43,7 @@ async function pdfSource(task) {
     const pdf = await task.promise;
     const pages = await Promise.all(Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1)));
     const sizes = pages.map(page => page.getViewport({ scale: 1 }));
-    const renders = [];
-    return {
-      sizes,
-      cleanup(index) {
-        renders[index]?.cancel();
-        pages[index].cleanup();
-      },
-      async paint(canvas, angle, index) {
-        const page = pages[index];
-        const rotation = (page.rotate + angle) % 360;
-        const width = angle % 180 ? sizes[index].height : sizes[index].width;
-        const viewport = page.getViewport({ scale: canvas.width / width, rotation });
-        renders[index]?.cancel();
-        const render = page.render({ canvas, viewport });
-        renders[index] = render;
-        try { await render.promise; }
-        finally { if (renders[index] === render) renders[index] = null; }
-      },
-      close: () => task.destroy(),
-    };
+    return { pdf, pages, sizes, close: () => task.destroy() };
   } catch (error) {
     await task.destroy();
     throw error;
@@ -207,9 +189,13 @@ export async function checkPages(file, bytes, preview, signal) {
       signal?.throwIfAborted();
       const show = i === 0 && preview && bytes.byteLength >= previewThreshold;
       const canvas = pageCanvas(source.sizes[i], show ? 1800 : 96);
-      await source.paint(canvas, 0, i);
+      const page = source.pages?.[i];
+      if (page) {
+        const viewport = page.getViewport({ scale: canvas.width / source.sizes[i].width });
+        await page.render({ canvas, viewport }).promise;
+        if (i > 0) page.cleanup();
+      } else source.paintImage(canvas);
       if (show) preview(canvas);
-      if (i > 0) source.cleanup?.(i);
     }
     // Keep the first sheet, then check two off-screen scans at a time.
     await check(0);
@@ -233,66 +219,79 @@ export async function validateFiles(files, copies) {
   }
 }
 
-// Keep all page positions scrollable, but rasterize only the sheets around the viewport.
 export class Viewer {
+  paged = false;
+  fitPage = false;
+
   constructor(scroller, container, onChange, onError, onInkChange) {
-    this.scroller = scroller;
-    this.container = container;
-    this.onChange = onChange;
-    this.onError = onError;
+    Object.assign(this, { scroller, container, onChange, onError });
     this.ink = new Ink(container, onInkChange, onError);
-    this.frames = [];
-    this.active = new Map();
-    this.zoom = 1;
-    this.angle = 0;
-    this.fitPage = false;
-    this.paged = false;
-    // Wheel steps can miss a snap point or skip several. Turn once per gesture
-    // on a fully visible page, leaving tall pages and pinch zoom to the browser.
-    let lastWheel = -Infinity;
-    scroller.addEventListener('wheel', event => {
-      if (!this.paged || !this.count || event.ctrlKey || event.shiftKey ||
-          Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      const index = this.indexAt(scroller.scrollTop);
-      if (this.maxOffset(this.frames[index]) > 0) return;
-      event.preventDefault();
-      const next = this.frames[index + Math.sign(event.deltaY)];
-      if (next && event.timeStamp - lastWheel > 160) scroller.scrollTop = next.slot.offsetTop;
-      lastWheel = event.timeStamp;
-    }, { passive: false });
-    scroller.addEventListener('scroll', () => {
-      if (this.scrollFrame) return;
-      this.scrollFrame = requestAnimationFrame(() => {
-        this.scrollFrame = 0;
-        if (!this.source) return;
-        // Some engines dispatch scroll before ResizeObserver when the device turns.
-        // Old pixel coordinates then describe a different page in the new layout.
-        if (this.restoreAfterReflow()) return;
-        if (Math.abs(scroller.scrollTop - this.expectedTop) <= 1) return;
-        this.expectedTop = this.scroller.scrollTop;
-        this.anchor = this.position();
-        this.refresh().catch(onError);
-        this.onChange(this.anchor, true);
-      });
+    const eventBus = new EventBus();
+    this.pdf = new PDFViewer({
+      container: scroller, viewer: container, eventBus, removePageBorders: true,
+      textLayerMode: 0, annotationMode: pdfjs.AnnotationMode.ENABLE,
+      annotationEditorMode: pdfjs.AnnotationEditorType.DISABLE,
+      imageResourcesPath: '/assets/vendor/images/',
+      enableDetailCanvas: false, maxCanvasPixels: 2400 * 3200, maxCanvasDim: 3200,
     });
-    new ResizeObserver(() => this.restoreAfterReflow()).observe(scroller);
+    eventBus.on('pagerendered', ({ source: view, pageNumber, error }) => {
+      if (this.pdf.getPageView(pageNumber - 1) !== view) return;
+      const pending = this.anchor?.page === pageNumber ? this.firstPaint : null;
+      if (pending) this.firstPaint = null;
+      if (error) return pending ? pending.reject(error) : onError(error);
+      // PDF.js replaces page contents when re-rendering or evicting a page.
+      view.canvas.dataset.page = pageNumber;
+      this.ink.mount(view.div, pageNumber, this.source.sizes[pageNumber - 1], this.angle);
+      pending?.resolve();
+    });
+    eventBus.on('updateviewarea', ({ location }) => {
+      this.scrolled(this.paged ? this.pdf.currentPageNumber : location.pageNumber);
+    });
+    // Trackpads can keep sending momentum events between two deliberate swipes.
+    let lastWheel = -Infinity, lastTurn = -Infinity, velocity = 0, distance = 0;
+    scroller.addEventListener('wheel', event => {
+      if (!this.paged || !this.anchor || event.ctrlKey || event.shiftKey ||
+          Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      if (container.children[this.anchor.page - 1].offsetHeight > scroller.clientHeight) return;
+      event.preventDefault();
+      const { timeStamp, deltaY, deltaMode } = event;
+      const fresh = timeStamp - lastWheel > 100 || deltaY * velocity < 0;
+      // Allow 1% tolerance so a steady input can catch up with the moving average.
+      const slowing = Math.abs(deltaY) < Math.abs(velocity) * 0.99;
+      lastWheel = timeStamp;
+      velocity = fresh ? deltaY : (velocity + deltaY) / 2;
+      // Ignore the decaying tail. A new push or sustained scrolling can turn again
+      // without waiting for silence, even if individual deltas fluctuate.
+      if (!fresh) {
+        if (timeStamp - lastTurn < 180 || slowing) return;
+        distance += Math.abs(deltaY);
+        if (deltaMode === WheelEvent.DOM_DELTA_PIXEL && distance < 32) return;
+      }
+      lastTurn = timeStamp;
+      distance = 0;
+      const next = container.children[this.anchor.page - 1 + Math.sign(deltaY)];
+      if (next) scroller.scrollTop = next.offsetTop;
+    }, { passive: false });
+    new ResizeObserver(() => {
+      if (this.anchor && this.resized()) this.reflow();
+    }).observe(scroller);
   }
 
-  get count() { return this.frames.length; }
+  get count() { return this.source?.sizes.length || 0; }
   get canShrink() { return this.zoom > scales[0]; }
   get canGrow() { return this.zoom < scales.at(-1); }
+  position() { return this.anchor || { page: 1, offset: 0 }; }
+  resized() { return this.width !== this.scroller.clientWidth || this.height !== this.scroller.clientHeight; }
 
   clear() {
-    clearTimeout(this.prefetch);
-    this.active.clear();
+    this.firstPaint?.resolve();
+    this.firstPaint = null;
     this.ink.close();
-    this.frames = [];
     const previous = this.source;
-    this.source = null;
+    this.source = this.anchor = null;
+    this.pdf.setDocument(null);
     this.container.replaceChildren();
     this.scroller.scrollTo(0, 0);
-    this.expectedTop = 0;
-    this.anchor = null;
     Promise.resolve(previous?.close()).catch(this.onError);
   }
 
@@ -304,139 +303,117 @@ export class Viewer {
     this.angle = [0, 90, 180, 270].includes(saved?.angle) ? saved.angle : 0;
     this.fitPage = saved?.fitPage ?? this.fitPage;
     this.paged = saved?.paged ?? this.paged;
-    this.frames = source.sizes.map((size, i) => {
+    if (source.pdf) {
+      this.pdf.setDocument(source.pdf);
+      await this.pdf.firstPagePromise;
+      if (signal.aborted) return;
+    } else {
+      this.scroller.addEventListener('scroll', () => this.scrolled(1), { signal });
+    }
+    // A slot keeps short pages centred in paged mode and the last page reachable.
+    for (let i = 0; i < this.count; i++) {
+      const view = this.pdf.getPageView(i);
+      if (view && !view.pdfPage) view.setPdfPage(source.pages[i]);
       const slot = document.createElement('div');
       slot.className = 'slot';
-      const sheet = document.createElement('div');
-      sheet.className = 'sheet';
+      const sheet = view?.div || document.createElement('div');
+      sheet.classList.add('sheet');
       sheet.setAttribute('role', 'group');
       sheet.setAttribute('aria-label', `Seite ${i + 1}`);
       slot.append(sheet);
-      return { slot, sheet, size };
-    });
-    this.container.replaceChildren(...this.frames.map(frame => frame.slot));
-    this.layout();
+      this.container.append(slot);
+    }
+    this.mixed = source.pdf && !this.pdf.hasEqualPageSizes;
+  }
+
+  fitScale({ width, height }) {
+    return Math.min(this.width / width, this.fitPage ? this.height / height : Infinity) * this.zoom;
   }
 
   layout() {
-    this.scroller.toggleAttribute('data-fit-page', this.fitPage);
+    this.width = this.scroller.clientWidth;
+    this.height = this.scroller.clientHeight;
     this.scroller.toggleAttribute('data-paged', this.paged);
-    this.container.style.setProperty('--zoom', this.zoom);
-    for (const { sheet, size } of this.frames) {
-      sheet.style.setProperty('--ratio', this.angle % 180 ? size.height / size.width : size.width / size.height);
+    this.scroller.toggleAttribute('data-fit-page', this.fitPage);
+    if (!this.source.pdf) return this.picture();
+    this.pdf.pagesRotation = this.angle;
+    this.pdf.currentScaleValue = this.fitPage ? 'page-fit' : 'page-width';
+    if (this.zoom !== 1) this.pdf.currentScale *= this.zoom;
+    // PDFViewer uses one scale for the entire document, even for mixed paper sizes.
+    if (!this.mixed) return;
+    for (let i = 0; i < this.count; i++) {
+      const view = this.pdf.getPageView(i);
+      const factor = this.fitScale(view);
+      if (Math.abs(factor - 1) > 0.00001) view.update({ scale: view.scale * factor });
+      view.div.style.setProperty('--scale-factor', view.viewport.scale);
     }
   }
 
-  restoreAfterReflow() {
-    if (!this.anchor || (this.viewWidth === this.scroller.clientWidth && this.viewHeight === this.scroller.clientHeight)) return false;
-    this.go(this.anchor.page, this.anchor.offset).catch(this.onError);
-    return true;
+  picture() {
+    const size = this.source.sizes[0];
+    const [width, height] = this.angle % 180 ? [size.height, size.width] : [size.width, size.height];
+    const scale = this.fitScale({ width, height });
+    const sheet = this.container.querySelector('.sheet');
+    sheet.style.width = width * scale + 'px';
+    sheet.style.height = height * scale + 'px';
+    const canvas = pageCanvas({ width, height }, Math.min(3200, Math.max(width, height) * scale * devicePixelRatio));
+    canvas.dataset.page = 1;
+    this.source.paintImage(canvas, this.angle);
+    sheet.querySelector('canvas')?.remove();
+    sheet.prepend(canvas);
+    this.ink.mount(sheet, 1, size, this.angle);
   }
 
-  indexAt(y) {
-    let low = 0, high = this.count - 1;
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      if (this.frames[middle].slot.offsetTop <= y + 2) low = middle;
-      else high = middle - 1;
-    }
-    return low;
+  scrolled(page) {
+    if (!this.anchor || this.resized() || Math.abs(this.scroller.scrollTop - this.expectedTop) <= 1) return;
+    this.recordPosition(page, true);
   }
 
-  // In paged mode only scroll inside a sheet if it is taller than the viewport.
-  maxOffset({ slot, sheet }) {
-    return this.paged ? Math.max(0, slot.offsetHeight - this.scroller.clientHeight) : sheet.offsetHeight;
-  }
-
-  position() {
-    if (!this.count) return { page: 1, offset: 0 };
-    // A small pull toward the previous page should not turn the whole ensemble back.
-    const index = this.indexAt(this.scroller.scrollTop + (this.paged ? this.scroller.clientHeight / 2 : 0));
-    const frame = this.frames[index];
-    const top = clamp(this.scroller.scrollTop - frame.slot.offsetTop, 0, this.maxOffset(frame));
-    const offset = top / Math.max(1, frame.sheet.offsetHeight);
-    return { page: index + 1, offset };
-  }
-
-  async go(page, offset = 0) {
-    if (!this.count) return;
-    const frame = this.frames[clamp(page, 1, this.count) - 1];
-    this.scroller.scrollTop = frame.slot.offsetTop + clamp(offset * frame.sheet.offsetHeight, 0, this.maxOffset(frame));
+  recordPosition(page, manual) {
+    const slot = this.container.children[page - 1];
     this.expectedTop = this.scroller.scrollTop;
-    this.anchor = this.position();
-    this.viewWidth = this.scroller.clientWidth;
-    this.viewHeight = this.scroller.clientHeight;
-    this.onChange(this.anchor, false);
-    return this.refresh();
+    const offset = (this.expectedTop - slot.offsetTop) / slot.firstElementChild.offsetHeight;
+    this.anchor = { page, offset: clamp(offset, 0, 1) };
+    this.onChange(this.anchor, manual);
+    // A turn to an already rendered page won't fire another pagerendered event.
+    if (this.firstPaint && this.pdf.getPageView(page - 1).renderingState === RenderingStates.FINISHED) {
+      this.firstPaint.resolve();
+      this.firstPaint = null;
+    }
+  }
+
+  async go(page, offset = 0, relayout = false) {
+    if (!this.count) return;
+    const opening = !this.anchor;
+    this.anchor = null;
+    if (opening || relayout || this.resized()) this.layout();
+    page = clamp(page, 1, this.count);
+    const view = this.pdf.getPageView(page - 1);
+    if (view && this.pdf.currentPageNumber !== page) this.pdf.currentPageNumber = page;
+    const slot = this.container.children[page - 1];
+    const height = slot.firstElementChild.offsetHeight;
+    const limit = this.paged ? Math.max(0, slot.offsetHeight - this.height) : height;
+    this.scroller.scrollTop = slot.offsetTop + clamp(offset * height, 0, limit);
+    // Keep the preview until the requested sheet is painted, even on a late join.
+    if (opening && view) this.firstPaint = Promise.withResolvers();
+    this.recordPosition(page, false);
+    if (view) this.pdf.update();
+    if (opening) return this.firstPaint?.promise;
+  }
+
+  reflow() {
+    this.go(this.anchor.page, this.anchor.offset, true).catch(this.onError);
   }
 
   adjust(action) {
-    if (!this.count) return;
-    const position = this.position();
+    if (!this.anchor) return;
     if (action === 'fit') {
       this.fitPage = !this.fitPage;
       this.zoom = 1;
-      this.scroller.scrollLeft = 0;
-      position.offset = 0;
+      this.scroller.scrollLeft = this.anchor.offset = 0;
     } else if (action === 'paged') this.paged = !this.paged;
     else if (action === 'rotate') this.angle = (this.angle + 90) % 360;
-    else {
-      const step = action === 'larger' ? 1 : -1;
-      this.zoom = scales[clamp(scales.indexOf(this.zoom) + step, 0, scales.length - 1)];
-    }
-    this.layout();
-    this.go(position.page, position.offset).catch(this.onError);
-  }
-
-  // Paint the target first. Neither a neighbour nor a discarded render can
-  // delay the visible sheet. Work per turn is bounded by the viewport.
-  refresh() {
-    const top = this.scroller.scrollTop;
-    const visible = this.indexAt(top);
-    const bottom = this.indexAt(top + this.scroller.clientHeight - 3);
-    const first = this.count <= 3 ? 0 : Math.max(0, visible - 1);
-    const last = this.count <= 3 ? this.count - 1 : Math.min(this.count - 1, bottom + 1);
-    for (const i of this.active.keys()) {
-      if (i >= first && i <= last) continue;
-      this.active.delete(i);
-      this.source.cleanup?.(i);
-      this.frames[i].sheet.replaceChildren();
-    }
-    const target = this.render(visible);
-    for (let i = visible + 1; i <= bottom; i++) this.render(i).catch(this.onError);
-    // Let rapid jumps settle before decoding off-screen scans.
-    clearTimeout(this.prefetch);
-    this.prefetch = setTimeout(() => {
-      for (let i = bottom + 1; i <= last; i++) this.render(i).catch(this.onError);
-      for (let i = first; i < visible; i++) this.render(i).catch(this.onError);
-    }, 60);
-    return target;
-  }
-
-  render(i) {
-    const { sheet, size } = this.frames[i];
-    const ratio = this.angle % 180 ? size.width / size.height : size.height / size.width;
-    const width = Math.max(1, Math.round(Math.min(2400, 3200 / ratio, sheet.clientWidth * Math.min(2, devicePixelRatio))));
-    const key = width + '/' + this.angle;
-    const active = this.active.get(i);
-    if (active?.key === key) return active.paint;
-    this.ink.mount(sheet, i + 1, size, this.angle);
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = Math.max(1, Math.round(width * ratio));
-    canvas.dataset.page = String(i + 1);
-    canvas.setAttribute('aria-label', `Seite ${i + 1}`);
-    const job = { key };
-    this.active.set(i, job);
-    job.paint = this.source.paint(canvas, this.angle, i).then(() => {
-      if (this.active.get(i) !== job) return;
-      sheet.querySelector('canvas')?.remove();
-      sheet.prepend(canvas);
-    }).catch(error => {
-      if (this.active.get(i) !== job) return;
-      this.active.delete(i);
-      throw error;
-    });
-    return job.paint;
+    else this.zoom = scales[clamp(scales.indexOf(this.zoom) + (action === 'larger' ? 1 : -1), 0, scales.length - 1)];
+    this.reflow();
   }
 }

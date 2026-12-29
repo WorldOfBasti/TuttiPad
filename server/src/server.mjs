@@ -18,6 +18,7 @@ const mime = {
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml',
+  '.gif': 'image/gif',
   '.png': 'image/png',
   '.wasm': 'application/wasm',
 };

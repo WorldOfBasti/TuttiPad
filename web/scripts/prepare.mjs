@@ -43,6 +43,15 @@ async function addVendorFile(name, source = name) {
 await mkdir(vendor, { recursive: true });
 await addVendorFile('pdf.mjs', 'legacy/build/pdf.min.mjs');
 await addVendorFile('pdf.worker.mjs', 'legacy/build/pdf.worker.mjs');
+await addVendorFile('pdf_viewer.mjs', 'legacy/web/pdf_viewer.mjs');
+await addVendorFile('pdf_viewer.css', 'legacy/web/pdf_viewer.css');
+await mkdir(new URL('images/', vendor), { recursive: true });
+for (const file of await readdir(new URL('legacy/web/images/', pdfjs))) {
+  // Only the loading indicator and existing PDF notes use viewer icons.
+  if (file === 'loading-icon.gif' || file.startsWith('annotation-')) {
+    await addVendorFile('images/' + file, 'legacy/web/images/' + file);
+  }
+}
 await addVendorFile('LICENSE.pdfjs', 'LICENSE');
 for (const dir of ['standard_fonts', 'cmaps', 'wasm']) {
   const source = new URL(dir + '/', pdfjs);

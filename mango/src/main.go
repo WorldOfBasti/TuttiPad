@@ -27,7 +27,7 @@ var revision string
 var types = map[string]string{
 	".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript",
 	".mjs": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml",
-	".webmanifest": "application/manifest+json", ".png": "image/png", ".wasm": "application/wasm",
+	".webmanifest": "application/manifest+json", ".png": "image/png", ".gif": "image/gif", ".wasm": "application/wasm",
 }
 
 func static(w http.ResponseWriter, r *http.Request) {

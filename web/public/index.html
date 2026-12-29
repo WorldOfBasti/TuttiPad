@@ -3,11 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#183e38" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#192522" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfcfa" />
     <title>TuttiPad</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/assets/icons/icon.svg" />
     <link rel="apple-touch-icon" href="/assets/icons/icon-180.png" />
+    <link rel="stylesheet" href="/assets/vendor/pdf_viewer.css" />
     <link rel="stylesheet" href="/assets/css/style.css" />
     <script type="module" src="/assets/js/app.js"></script>
   </head>
@@ -102,8 +105,10 @@
         <span id="offline" role="status" data-state="preparing">Wird vorbereitet …</span>
       </div>
     </section>
-    <main id="scroller" aria-label="Notenansicht" tabindex="0">
-      <section id="document" aria-label="Gemeinsame Datei" data-id=""></section>
+    <main aria-label="Notenansicht">
+      <div id="scroller" role="region" aria-label="Gemeinsame Datei" tabindex="0">
+        <div id="document" class="pdfViewer" data-id=""></div>
+      </div>
     </main>
     <div id="pending" role="status" hidden>Neue Noten werden geladen …</div>
     <dialog id="preview" aria-label="Notenvorschau">
