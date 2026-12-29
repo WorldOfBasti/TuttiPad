@@ -12,8 +12,10 @@ const output = resolve(process.argv[local ? 3 : 2] || (local ? 'evidence/router-
 const mango = new URL('../', import.meta.url);
 const web = new URL('../../web/public/', import.meta.url);
 const stage = await mkdtemp(join(tmpdir(), 'tuttipad-'));
+const revision = createHash('sha256');
 const link = local ? 'http://127.0.0.1:4174/' : 'http://192.168.8.1:4173/';
 async function pack(name, bytes) {
+  revision.update(name).update(bytes);
   const file = join(stage, 'web', name + '.gz');
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, gzipSync(bytes, { level: 9 }));
@@ -35,7 +37,8 @@ try {
     await copyFile(new URL('src/' + name, mango), join(stage, name));
   await mkdir(dirname(output), { recursive: true });
   const target = local ? {} : { GOOS: 'linux', GOARCH: 'mipsle', GOMIPS: 'softfloat' };
-  execFileSync('go', ['build', '-trimpath', '-ldflags', '-s -w -X main.address=' + new URL(link).host, '-o', output, '.'],
+  const flags = `-s -w -X main.address=${new URL(link).host} -X main.revision=${revision.digest('hex')}`;
+  execFileSync('go', ['build', '-trimpath', '-ldflags', flags, '-o', output, '.'],
     { cwd: stage, env: { ...process.env, ...target, CGO_ENABLED: '0' }, stdio: 'inherit' });
   if (!local) {
     const bytes = await readFile(output);

@@ -1,4 +1,5 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { withNativeJPEG } from './pdf-jpeg.mjs';
 
 const web = new URL('../public/', import.meta.url);
 const pdfjs = new URL('../../node_modules/pdfjs-dist/', import.meta.url);
@@ -28,7 +29,8 @@ const assets = [
 async function addVendorFile(name, source = name) {
   assets.push('/assets/vendor/' + name);
   const target = new URL(name, vendor);
-  const bytes = await readFile(new URL(source, pdfjs));
+  const raw = await readFile(new URL(source, pdfjs));
+  const bytes = name === 'pdf.worker.mjs' ? Buffer.from(withNativeJPEG(raw.toString())) : raw;
   // Avoid replacing unchanged files each time the IDE starts a rehearsal.
   try {
     if ((await readFile(target)).equals(bytes)) return;
@@ -39,7 +41,7 @@ async function addVendorFile(name, source = name) {
 }
 
 await mkdir(vendor, { recursive: true });
-await addVendorFile('pdf.mjs', 'legacy/build/pdf.mjs');
+await addVendorFile('pdf.mjs', 'legacy/build/pdf.min.mjs');
 await addVendorFile('pdf.worker.mjs', 'legacy/build/pdf.worker.mjs');
 await addVendorFile('LICENSE.pdfjs', 'LICENSE');
 for (const dir of ['standard_fonts', 'cmaps', 'wasm']) {
@@ -47,7 +49,9 @@ for (const dir of ['standard_fonts', 'cmaps', 'wasm']) {
   await mkdir(new URL(dir, vendor), { recursive: true });
   const files = await readdir(source, { withFileTypes: true });
   for (const file of files) {
-    if (file.isFile()) await addVendorFile(`${dir}/${file.name}`);
+    // QuickJS belongs to the PDF scripting sandbox, which TuttiPad never loads.
+    if (!file.isFile() || file.name.startsWith('quickjs-eval.')) continue;
+    await addVendorFile(`${dir}/${file.name}`);
   }
 }
 await writeFile(new URL('precache.json', web), JSON.stringify(assets));

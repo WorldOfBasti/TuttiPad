@@ -22,6 +22,7 @@ import (
 //go:embed all:web
 var assets embed.FS
 var address = "127.0.0.1:4174"
+var revision string
 
 var types = map[string]string{
 	".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript",
@@ -44,6 +45,16 @@ func static(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	// Revalidate bundled code on plain HTTP. Scores and session data stay no-store.
+	if revision != "" && strings.HasPrefix(name, "assets/") {
+		tag := `W/"` + revision + `"`
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("ETag", tag)
+		if r.Header.Get("If-None-Match") == tag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
 	mime := types[path.Ext(name)]
 	if name == "api/invite" {
 		mime = "application/json"
@@ -95,6 +106,8 @@ func handler(s *session) http.Handler {
 
 func main() {
 	directory := flag.String("dir", "", "USB directory for the current piece")
+	ram := flag.String("ram-dir", "", "optional tmpfs directory for single PDFs")
+	usb := flag.String("usb-dir", "", "optional read-only Noten library")
 	demo := flag.String("demo", "", "optional approved 1 MiB demo file")
 	flag.Parse()
 	if os.Geteuid() == 0 {
@@ -109,6 +122,8 @@ func main() {
 	runtime.GOMAXPROCS(1)
 	debug.SetMemoryLimit(24 << 20)
 	s := newSession(*directory)
+	s.ramDir = *ram
+	s.usbDir = *usb
 	if *demo != "" {
 		s.loadDemo(*demo)
 	}

@@ -1,45 +1,33 @@
-const CACHE = 'tuttipad-shell-v17';
-self.addEventListener('install', (event) =>
-  event.waitUntil(
-    (async () => {
-      const assets = await (await fetch('/precache.json')).json();
-      await (await caches.open(CACHE)).addAll(['/', '/precache.json', ...assets]);
-      await self.skipWaiting();
-    })(),
-  ),
-);
-self.addEventListener('activate', (event) =>
-  event.waitUntil(
-    (async () => {
-      for (const key of await caches.keys()) {
-        if ((key.startsWith('dokumentsync-v') || key.startsWith('tuttipad-shell-v')) && key !== CACHE) await caches.delete(key);
-      }
-      await self.clients.claim();
-    })(),
-  ),
-);
-self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-  if (event.request.method === 'POST' && url.origin === self.location.origin && ['/share', '/teilen'].includes(url.pathname)) {
-    event.respondWith(receiveFiles(event.request));
-    return;
+const CACHE = 'tuttipad-shell-v23';
+
+async function install() {
+  const assets = await (await fetch('/precache.json')).json();
+  const cache = await caches.open(CACHE);
+  await cache.addAll(['/', '/precache.json', ...assets]);
+  await self.skipWaiting();
+}
+
+async function activate() {
+  for (const key of await caches.keys()) {
+    if ((key.startsWith('dokumentsync-v') || key.startsWith('tuttipad-shell-v')) && key !== CACHE) await caches.delete(key);
   }
-  if (
-    event.request.method !== 'GET' ||
-    url.origin !== self.location.origin ||
-    url.pathname.startsWith('/api/')
-  )
-    return;
-  event.respondWith(
-    (async () => {
-      const cache = await caches.open(CACHE);
-      const request =
-        event.request.mode === 'navigate' && ['/', '/index.html'].includes(url.pathname)
-          ? '/'
-          : event.request;
-      return (await cache.match(request)) || fetch(event.request);
-    })(),
-  );
+  await self.clients.claim();
+}
+
+async function asset(request, path) {
+  const cache = await caches.open(CACHE);
+  const key = request.mode === 'navigate' && ['/', '/index.html'].includes(path) ? '/' : request;
+  return (await cache.match(key)) || fetch(request);
+}
+
+self.addEventListener('install', event => event.waitUntil(install()));
+self.addEventListener('activate', event => event.waitUntil(activate()));
+self.addEventListener('fetch', event => {
+  const { request } = event;
+  const { origin, pathname } = new URL(request.url);
+  if (origin !== self.location.origin || pathname.startsWith('/api/')) return;
+  if (request.method === 'GET') event.respondWith(asset(request, pathname));
+  else if (request.method === 'POST' && ['/share', '/teilen'].includes(pathname)) event.respondWith(receiveFiles(request));
 });
 
 async function receiveFiles(request) {

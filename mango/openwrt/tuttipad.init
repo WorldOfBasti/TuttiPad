@@ -33,7 +33,7 @@ start_service() {
             echo "TuttiPad: USB copy does not match the approved build." >&2
             exit 1
         fi
-        exec ./tuttipad -dir "$base/session" -demo "$base/test/demo-1MiB.pdf"
+        exec ./tuttipad -dir "$base/session" -ram-dir "$dir" -usb-dir /tmp/run/tuttipad-usb/Noten -demo "$base/test/demo-1MiB.pdf"
     '
     procd_set_param stderr 1
     procd_close_instance

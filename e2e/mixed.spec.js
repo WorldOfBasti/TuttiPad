@@ -1,7 +1,6 @@
 import { test, expect, chromium, firefox, webkit } from '@playwright/test';
 import { startServer } from '../server/src/server.mjs';
-import { readFile } from 'node:fs/promises';
-import { networkInterfaces } from 'node:os';
+import { lanHost, lanTLS } from './helpers/backend.js';
 import { giveUpLead, openPeer, upload, shown, png, evidence } from './helpers/browser.js';
 
 for (const [first, second] of [
@@ -9,20 +8,11 @@ for (const [first, second] of [
   ['firefox', 'webkit'],
   ['webkit', 'chromium'],
 ]) {
-  test(`${first} and ${second}: automatic join and file changes in both directions`, async ({}, info) => {
+  test(`${first} and ${second}: automatic join and file changes in both directions`, async () => {
+    const tls = await lanTLS();
     const types = { chromium, firefox, webkit };
     const browsers = [await types[first].launch(), await types[second].launch()];
-    const tls = process.env.TLS_CERT &&
-      process.env.TLS_KEY && {
-        cert: await readFile(process.env.TLS_CERT),
-        key: await readFile(process.env.TLS_KEY),
-      };
-    const address =
-      process.env.LAN_TEST_HOST ||
-      Object.values(networkInterfaces())
-        .flat()
-        .find((i) => i.family === 'IPv4' && !i.internal)?.address;
-    const server = await startServer({ port: 0, ...(tls && { host: address, tls }) });
+    const server = await startServer({ port: 0, ...(tls && { host: lanHost, tls }) });
     const url = server.url;
     try {
       const a = await openPeer(browsers[0], url),
@@ -33,7 +23,7 @@ for (const [first, second] of [
       const next = await upload(b.page, await png(b.page), 'image.png', 'image/png');
       expect(await shown(a.page, next, 1)).toEqual(await shown(b.page, next, 1));
       expect(a.errors.concat(b.errors, a.external, b.external)).toEqual([]);
-      await evidence(`${first}-${second}`, [a, b], info, {
+      await evidence(`${first}-${second}`, [a, b], {
         versions: browsers.map((b) => b.version()),
         origin: url,
         certificateValidation: 'enabled',

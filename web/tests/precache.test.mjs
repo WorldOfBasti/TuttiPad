@@ -10,6 +10,7 @@ test('the offline cache and Mango build include all linked files and app icons',
   const manifest = JSON.parse(await readFile(new URL('manifest.webmanifest', web), 'utf8'));
   assert.equal(new Set(paths).size, paths.length);
   assert.ok(paths.includes('/index.html'));
+  assert.ok(!paths.some(path => path.includes('quickjs-eval.')));
   for (const [, path] of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
     assert.ok(paths.includes(path), path);
   }

@@ -4,11 +4,10 @@ if (existsSync('.env')) process.loadEnvFile('.env');
 const report = process.env.REPORT_NAME || 'lan-offline';
 export default defineConfig({
   testDir: './e2e',
+  testMatch: ['core.spec.js', 'lan.spec.js', 'viewer.spec.js'],
   timeout: 90000,
   expect: { timeout: 15000 },
-  fullyParallel: false,
   workers: 1,
-  retries: 0,
   outputDir: `test-results/${report}`,
   reporter: [
     ['list'],
@@ -21,17 +20,9 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    {
-      name: 'chromium',
-      use: { browserName: 'chromium' },
-      testMatch: ['core.spec.js', 'lan.spec.js', 'viewer.spec.js'],
-    },
-    {
-      name: 'firefox',
-      use: { browserName: 'firefox' },
-      testMatch: ['core.spec.js', 'lan.spec.js', 'viewer.spec.js'],
-    },
-    { name: 'webkit', use: { browserName: 'webkit' }, testMatch: ['core.spec.js', 'lan.spec.js', 'viewer.spec.js'] },
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'firefox', use: { browserName: 'firefox' } },
+    { name: 'webkit', use: { browserName: 'webkit' } },
     { name: 'mixed', testMatch: 'mixed.spec.js' },
   ],
 });

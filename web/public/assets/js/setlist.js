@@ -17,12 +17,10 @@ export class Setlist {
         const stem = files[0]?.name.replace(/\.[^.]+$/, '');
         const title = this.form.elements.title.value.trim() ||
           (files.length > 1 ? stem?.split(/\s+[-–—]\s+/)[0] : stem);
-        await validateFiles(files);
+        // Keep the bytes we just checked, independent of the file-picker handle.
+        const copies = [];
+        await validateFiles(files, copies);
         const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-        // Store independent bytes so the list never depends on a file-picker handle.
-        const copies = await Promise.all(files.map(async file => ({
-          name: file.name, type: file.type, bytes: await file.arrayBuffer(),
-        })));
         this.entries = await addPiece({ id, title: title.slice(0, 120) }, copies);
         this.form.reset();
         this.message.textContent = `${title} hinzugefügt.`;

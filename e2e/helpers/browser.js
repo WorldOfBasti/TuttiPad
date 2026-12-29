@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -104,7 +104,8 @@ export async function png(page) {
   );
 }
 
-export async function evidence(name, peers, info, extra = {}) {
+export async function evidence(name, peers, extra = {}) {
+  const info = test.info();
   const data = {
     date: new Date().toISOString(),
     test: info.title,
@@ -131,11 +132,9 @@ export async function evidence(name, peers, info, extra = {}) {
     ...extra,
   };
   await mkdir(evidenceDir, { recursive: true });
-  await writeFile(
-    `${evidenceDir}/${info.project.name}-${name}.json`,
-    JSON.stringify(data, null, 2),
-  );
-  await info.attach(name, { body: JSON.stringify(data), contentType: 'application/json' });
+  const body = JSON.stringify(data, null, 2);
+  await writeFile(`${evidenceDir}/${info.project.name}-${name}.json`, body);
+  await info.attach(name, { body, contentType: 'application/json' });
 }
 
 // Intercept a real download before it reaches the browser. Service workers in

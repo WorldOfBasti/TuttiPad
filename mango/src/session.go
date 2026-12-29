@@ -17,28 +17,40 @@ type position struct {
 	Seq    uint64  `json:"seq"`
 }
 type snapshot struct {
-	Work      *work               `json:"work"`
-	Positions map[string]position `json:"positions"`
-	Mode      string              `json:"mode"`
-	Clients   int                 `json:"clients"`
-	Role      string              `json:"role"`
-	CanLead   bool                `json:"canLead"`
+	Staging     bool                `json:"staging"`
+	USBStage    bool                `json:"usbStage,omitempty"`
+	LivePreview bool                `json:"livePreview"`
+	Pending     *transfer           `json:"pending,omitempty"`
+	Work        *work               `json:"work"`
+	Positions   map[string]position `json:"positions"`
+	Mode        string              `json:"mode"`
+	Clients     int                 `json:"clients"`
+	Role        string              `json:"role"`
+	CanLead     bool                `json:"canLead"`
 }
 type identity struct{ tab, secret string }
 type client struct {
 	identity
 	updates chan []byte
+	view    string
 }
 type session struct {
 	sync.Mutex
 	dir       string
+	ramDir    string
+	usbDir    string
 	clients   map[string]*client
 	leader    identity
 	release   *time.Timer
 	work      *work
+	staged    *work
+	pending   *transfer
+	expiry    *time.Timer
 	positions map[string]position
 	mode      string
 	sequence  uint64
+	lastView  string
+	lastTurn  uint64
 	uploading bool
 }
 
@@ -51,9 +63,12 @@ func (s *session) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/role", s.role)
 	m.HandleFunc("POST /api/position", s.position)
 	m.HandleFunc("POST /api/document", s.upload)
+	m.HandleFunc("POST /api/stage", s.upload)
+	m.HandleFunc("GET /api/preview", s.preview)
+	m.HandleFunc("POST /api/preview", s.preview)
 	m.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		s.Lock()
-		idle := len(s.clients) == 0 && s.leader.tab == "" && !s.uploading && (s.work == nil || s.work.demo)
+		idle := len(s.clients) == 0 && s.leader.tab == "" && !s.uploading && s.staged == nil && (s.work == nil || s.work.demo)
 		count := len(s.clients)
 		s.Unlock()
 		w.Header().Set("Content-Type", "application/json")
@@ -91,7 +106,10 @@ func (s *session) authorized(r *http.Request) bool {
 // All state transitions hold the lock. A slow reader gets the newest complete
 // snapshot, without delaying page turns for the rest of the rehearsal.
 func (s *session) broadcast() {
-	state := snapshot{Work: s.work, Mode: s.mode, Positions: s.positions, Clients: len(s.clients), CanLead: s.leader.tab == ""}
+	state := snapshot{
+		Staging: true, USBStage: s.usbDir != "", LivePreview: true, Pending: s.pending,
+		Work: s.work, Mode: s.mode, Positions: s.positions, Clients: len(s.clients), CanLead: s.leader.tab == "",
+	}
 	var player, leader []byte
 	for _, c := range s.clients {
 		msg := &player
@@ -101,7 +119,8 @@ func (s *session) broadcast() {
 			state.Role = "leader"
 		}
 		if *msg == nil {
-			*msg, _ = json.Marshal(state)
+			data, _ := json.Marshal(state)
+			*msg = fmt.Appendf(nil, "data: %s\n\n", data)
 		}
 		select {
 		case <-c.updates:
@@ -111,6 +130,7 @@ func (s *session) broadcast() {
 	}
 }
 func (s *session) setLeader(id identity) {
+	s.discardStage()
 	if s.release != nil {
 		s.release.Stop()
 		s.release = nil
@@ -123,6 +143,9 @@ func (s *session) setLeader(id identity) {
 func (s *session) disconnect(c *client) {
 	s.Lock()
 	defer s.Unlock()
+	if s.clients[c.tab] != c {
+		return
+	}
 	delete(s.clients, c.tab)
 	if c.identity == s.leader {
 		s.release = time.AfterFunc(5*time.Second, func() {
@@ -138,14 +161,25 @@ func (s *session) disconnect(c *client) {
 }
 
 func (s *session) events(w http.ResponseWriter, r *http.Request) {
-	tab := r.URL.Query().Get("tab")
+	query := r.URL.Query()
+	tab := query.Get("tab")
 	if !tabIDPattern.MatchString(tab) {
 		http.Error(w, "Invalid tab ID.", 400)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
+	view := query.Get("view")
+	if !tabIDPattern.MatchString(view) {
+		view = ""
+	}
+	id := identity{tab, cookie(r)}
 	s.Lock()
-	if s.clients[tab] != nil {
+	// A page can replace its own stalled stream even if TCP has not closed it.
+	// A duplicate tab inherits sessionStorage but has a different in-memory ID.
+	if old := s.clients[tab]; old != nil && view != "" && old.view == view && old.identity == id {
+		close(old.updates)
+		delete(s.clients, tab)
+	} else if old != nil {
 		s.Unlock()
 		time.Sleep(100 * time.Millisecond)
 		s.Lock()
@@ -160,7 +194,7 @@ func (s *session) events(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Rehearsal is full.", 503)
 		return
 	}
-	c := &client{identity{tab, cookie(r)}, make(chan []byte, 1)}
+	c := &client{id, make(chan []byte, 1), view}
 	s.clients[tab] = c
 	if c.identity == s.leader && s.release != nil {
 		s.release.Stop()
@@ -170,21 +204,24 @@ func (s *session) events(w http.ResponseWriter, r *http.Request) {
 	s.Unlock()
 	defer s.disconnect(c)
 	ctl := http.NewResponseController(w)
-	ping := time.NewTicker(15 * time.Second)
+	ping := time.NewTicker(400 * time.Millisecond)
 	defer ping.Stop()
+	pulse := []byte("event: pulse\ndata: 1\n\n")
 	io.WriteString(w, "retry: 1000\n\n")
 	for {
+		var msg []byte
 		select {
 		case <-r.Context().Done():
 			return
-		case msg := <-c.updates:
-			ctl.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			fmt.Fprintf(w, "data: %s\n\n", msg)
+		case msg = <-c.updates:
+			if msg == nil {
+				return
+			}
 		case <-ping.C:
-			ctl.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			io.WriteString(w, ": ping\n\n")
+			msg = pulse
 		}
-		if ctl.Flush() != nil {
+		ctl.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		if _, err := w.Write(msg); err != nil || ctl.Flush() != nil {
 			return
 		}
 	}
@@ -244,9 +281,10 @@ func (s *session) position(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Work, Part, Mode string
-		Page             int
-		Offset           *float64
+		Work, Part, Mode, View string
+		Turn                   uint64
+		Page                   int
+		Offset                 *float64
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -268,6 +306,15 @@ func (s *session) position(w http.ResponseWriter, r *http.Request) {
 	if (req.Mode != "part" && req.Mode != "self") || req.Page < 1 || req.Offset == nil || *req.Offset < 0 || *req.Offset > 1 {
 		http.Error(w, "Invalid page position.", 400)
 		return
+	}
+	// An aborted POST can still arrive after a newer turn. A new browser
+	// view starts its own counter. Older clients omit both fields.
+	if req.Turn > 0 {
+		if req.View != s.clients[s.leader.tab].view || (s.lastView == req.View && req.Turn <= s.lastTurn) {
+			w.WriteHeader(204)
+			return
+		}
+		s.lastView, s.lastTurn = req.View, req.Turn
 	}
 	s.mode = req.Mode
 	s.positions = map[string]position{}

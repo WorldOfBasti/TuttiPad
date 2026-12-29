@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
-import { networkInterfaces } from 'node:os';
 import { startServer } from '../server/src/server.mjs';
+import { lanHost, lanTLS } from './helpers/backend.js';
 import { giveUpLead, openPeer, ready, upload, shown, png, evidence } from './helpers/browser.js';
 
 test.describe('HTTPS on the local network', () => {
@@ -12,26 +11,16 @@ test.describe('HTTPS on the local network', () => {
   let server, tls, url;
 
   test.beforeEach(async () => {
-    tls = {
-      cert: await readFile(process.env.TLS_CERT),
-      key: await readFile(process.env.TLS_KEY),
-    };
-    const address =
-      process.env.LAN_TEST_HOST ||
-      Object.values(networkInterfaces())
-        .flat()
-        .find((i) => i.family === 'IPv4' && !i.internal)?.address;
-    expect(address, 'Reachable LAN address for the HTTPS test').toBeTruthy();
-    server = await startServer({ port: 0, host: address, tls });
+    expect(lanHost, 'Reachable LAN address for the HTTPS test').toBeTruthy();
+    tls = await lanTLS();
+    server = await startServer({ port: 0, host: lanHost, tls });
     url = server.url;
   });
   test.afterEach(async () => {
     if (server) await server.close();
   });
 
-  test('automatic sharing and cached reload over HTTPS with only the LAN origin allowed', async ({
-    browser,
-  }, info) => {
+  test('automatic sharing and cached reload over HTTPS with only the LAN origin allowed', async ({ browser }) => {
     const peers = [];
     try {
       // openPeer blocks every other HTTP(S) origin; certificate validation stays enabled.
@@ -55,7 +44,7 @@ test.describe('HTTPS on the local network', () => {
       await shown(c.page, image, 1);
       await expect(a.page.locator('#connection')).toHaveText('3 verbunden');
       expect(peers.flatMap((p) => p.errors.concat(p.external))).toEqual([]);
-      await evidence('https-lan-only', peers, info, {
+      await evidence('https-lan-only', peers, {
         origin: url,
         certificateValidation: 'enabled; no ignoreHTTPSErrors or browser security flags',
         networkPolicy: 'HTTP(S) requests to any other origin are blocked by the test',
@@ -67,9 +56,7 @@ test.describe('HTTPS on the local network', () => {
     }
   });
 
-  test('cached HTTPS app reads without server and automatically rejoins the LAN server', async ({
-    browser,
-  }, info) => {
+  test('cached HTTPS app reads without server and automatically rejoins the LAN server', async ({ browser }) => {
     const a = await openPeer(browser, url),
       b = await openPeer(browser, url);
     try {
@@ -86,7 +73,7 @@ test.describe('HTTPS on the local network', () => {
         await expect(peer.page.locator('#connection')).toHaveText('Offline');
         await expect(peer.page.locator('#file')).toBeDisabled();
       }
-      server = await startServer({ port, host: new URL(url).hostname, tls });
+      server = await startServer({ port, host: lanHost, tls });
       await ready(a.page);
       await ready(b.page);
       await expect(a.page.locator('canvas')).toHaveCount(0);
@@ -94,7 +81,7 @@ test.describe('HTTPS on the local network', () => {
       const next = await upload(b.page);
       await shown(a.page, next);
       expect([a, b].flatMap((p) => p.errors.concat(p.external))).toEqual([]);
-      await evidence('https-server-recovery', [a, b], info, {
+      await evidence('https-server-recovery', [a, b], {
         origin: url,
         cachedReadWhileServerStopped: true,
         automaticRejoin: true,

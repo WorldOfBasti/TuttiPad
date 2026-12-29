@@ -1,5 +1,6 @@
 import * as pdfjs from '../vendor/pdf.mjs';
 import { Ink } from './ink.js';
+import { responseError } from './server-errors.js';
 pdfjs.GlobalWorkerOptions.workerSrc = '/assets/vendor/pdf.worker.mjs';
 
 const types = ['application/pdf', 'image/png', 'image/jpeg'];
@@ -12,7 +13,7 @@ async function openSource(bytes, mime) {
     const image = await createImageBitmap(new Blob([bytes], { type: mime }));
     return {
       sizes: [{ width: image.width, height: image.height }],
-      paint(canvas, angle) {
+      async paint(canvas, angle) {
         const ctx = canvas.getContext('2d');
         ctx.translate(canvas.width / 2, canvas.height / 2);
         ctx.rotate(angle * Math.PI / 180);
@@ -22,24 +23,42 @@ async function openSource(bytes, mime) {
       close: () => image.close(),
     };
   }
-  const task = pdfjs.getDocument({
-    data: bytes.slice(0), isEvalSupported: false,
-    standardFontDataUrl: '/assets/vendor/standard_fonts/', cMapUrl: '/assets/vendor/cmaps/',
-    cMapPacked: true, wasmUrl: '/assets/vendor/wasm/',
+  return pdfSource(startPDF({ data: bytes.slice(0) }));
+}
+
+// Reuse the worker across scores, including on the Mango's plain HTTP origin.
+let worker;
+function startPDF(input) {
+  worker ??= new pdfjs.PDFWorker();
+  return pdfjs.getDocument({
+    ...input, worker,
+    standardFontDataUrl: '/assets/vendor/standard_fonts/',
+    cMapUrl: '/assets/vendor/cmaps/', wasmUrl: '/assets/vendor/wasm/',
   });
+}
+
+async function pdfSource(task) {
   try {
     const pdf = await task.promise;
-    const pages = [];
-    for (let n = 1; n <= pdf.numPages; n++) pages.push(await pdf.getPage(n));
+    const pages = await Promise.all(Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1)));
     const sizes = pages.map(page => page.getViewport({ scale: 1 }));
+    const renders = [];
     return {
       sizes,
+      cleanup(index) {
+        renders[index]?.cancel();
+        pages[index].cleanup();
+      },
       async paint(canvas, angle, index) {
         const page = pages[index];
         const rotation = (page.rotate + angle) % 360;
         const width = angle % 180 ? sizes[index].height : sizes[index].width;
         const viewport = page.getViewport({ scale: canvas.width / width, rotation });
-        await page.render({ canvas, viewport }).promise;
+        renders[index]?.cancel();
+        const render = page.render({ canvas, viewport });
+        renders[index] = render;
+        try { await render.promise; }
+        finally { if (renders[index] === render) renders[index] = null; }
       },
       close: () => task.destroy(),
     };
@@ -49,28 +68,168 @@ async function openSource(bytes, mime) {
   }
 }
 
-export async function validateFiles(files) {
+function pageCanvas(size, longestSide) {
+  const scale = longestSide / Math.max(size.width, size.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(size.width * scale));
+  canvas.height = Math.max(1, Math.round(size.height * scale));
+  return canvas;
+}
+
+const chunkSize = 128 * 1024;
+const previewThreshold = 4 * chunkSize;
+
+// Keep the checked first page small enough to send while the PDF is in flight.
+export async function previewImage(sheet) {
+  for (const [longest, quality] of [[1440, 0.8], [1080, 0.63], [720, 0.5]]) {
+    const canvas = pageCanvas(sheet, longest);
+    canvas.getContext('2d').drawImage(sheet, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+    canvas.width = 0;
+    if (blob?.size && blob.size <= 192 * 1024) return blob;
+  }
+}
+
+// A stalled request can outlive the Wi-Fi connection. Only time out idle
+// reads, so a slow but progressing download is allowed to finish.
+async function downloadBytes(url, size, signal, begin = 0, end = size) {
+  const partial = begin !== 0 || end !== size;
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted();
+    const idle = new AbortController();
+    const abort = () => idle.abort();
+    signal.addEventListener('abort', abort);
+    let timer = setTimeout(abort, 2000);
+    try {
+      const headers = partial ? { Range: `bytes=${begin}-${end - 1}` } : {};
+      const response = await fetch(url, { cache: 'no-store', signal: idle.signal, headers });
+      if (!response.ok) throw await responseError(response);
+      if (!size) return new Uint8Array(await response.arrayBuffer());
+      const full = response.status === 200;
+      if (!full && (response.status !== 206 ||
+          response.headers.get('Content-Range') !== `bytes ${begin}-${end - 1}/${size}`)) {
+        throw new Error('Unvollständige Datei.');
+      }
+      const bytes = new Uint8Array(full ? size : end - begin);
+      const reader = response.body.getReader();
+      let offset = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes.set(value, offset);
+        offset += value.length;
+        clearTimeout(timer);
+        timer = setTimeout(abort, 2000);
+      }
+      if (offset !== bytes.length) throw new Error('Unvollständige Datei.');
+      return bytes;
+    } catch (error) {
+      if (signal.aborted || attempt || (!idle.signal.aborted && !(error instanceof TypeError))) {
+        if (idle.signal.aborted) throw new Error('Übertragung unterbrochen. Bitte erneut laden.');
+        throw error;
+      }
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+    }
+  }
+}
+
+// The worker asks for just the intervals it needs to draw the first sheet.
+// getData then requests the missing intervals and supplies the full offline copy.
+export async function downloadPart({ id, size, mime }, signal, pageNumber, preview) {
+  const url = '/api/document?id=' + encodeURIComponent(id);
+  if (!preview || mime !== 'application/pdf' || !Number.isInteger(size) || size < previewThreshold || size > maxFileBytes) {
+    return { bytes: (await downloadBytes(url, size, signal)).buffer };
+  }
+  const range = new pdfjs.PDFDataRangeTransport(size, null, true);
+  const controller = new AbortController();
+  const requestSignal = AbortSignal.any([signal, controller.signal]);
+  const interrupted = Promise.withResolvers();
+  const stop = () => interrupted.reject(requestSignal.reason);
+  requestSignal.addEventListener('abort', stop, { once: true });
+  const starts = new Set();
+  range.requestDataRange = async (begin, end) => {
+    try {
+      // Some PDFs make the parser rescan a long object for each missing
+      // chunk. After several consecutive reads, fill the gap in one pass.
+      if (starts.size >= 4 && starts.has(begin - chunkSize) && end - begin === chunkSize) {
+        end = size;
+        for (const start of starts) if (start > begin) end = Math.min(end, start);
+      }
+      starts.add(begin);
+      const data = await downloadBytes(url, size, requestSignal, begin, end);
+      // An intermediary may ignore Range and send the complete document.
+      if (data.length === size && end - begin !== size) {
+        interrupted.resolve({ bytes: data.buffer });
+        return;
+      }
+      if (!requestSignal.aborted) range.onDataRange(begin, data);
+    } catch (error) { interrupted.reject(error); }
+  };
+  const task = startPDF({ range, rangeChunkSize: chunkSize, disableStream: true, disableAutoFetch: true });
+  async function read() {
+    const pdf = await task.promise;
+    const page = await pdf.getPage(clamp(pageNumber, 1, pdf.numPages));
+    const dimensions = page.getViewport({ scale: 1 });
+    const canvas = pageCanvas(dimensions, 1800);
+    const viewport = page.getViewport({ scale: canvas.width / dimensions.width });
+    await page.render({ canvas, viewport }).promise;
+    if (!requestSignal.aborted) preview(canvas);
+    const data = await pdf.getData();
+    return { bytes: data.buffer, source: await pdfSource(task) };
+  }
+  let result;
+  try {
+    result = await Promise.race([read(), interrupted.promise]);
+    return result;
+  } finally {
+    requestSignal.removeEventListener('abort', stop);
+    controller.abort();
+    if (!result?.source) await task.destroy();
+  }
+}
+
+export function checkSelection(files) {
   if (!files.length || files.length > 32) throw new Error('1 bis 32 Stimmen wählen.');
   if (files.reduce((sum, file) => sum + file.size, 0) > 50 * 1024 * 1024) throw new Error('Maximal 50 MiB pro Stück.');
   for (const file of files) {
     if (!types.includes(file.type)) throw new Error('PDF, PNG oder JPEG wählen.');
     if (!file.size || file.size > maxFileBytes) throw new Error('Maximal 10 MiB pro Datei.');
-    let source;
-    try {
-      source = await openSource(await file.arrayBuffer(), file.type);
-      // Exercise each page before publishing. Only a thumbnail is needed for validation.
-      const canvas = document.createElement('canvas');
-      for (const [i, size] of source.sizes.entries()) {
-        const scale = 96 / Math.max(size.width, size.height);
-        canvas.width = Math.max(1, Math.round(size.width * scale));
-        canvas.height = Math.max(1, Math.round(size.height * scale));
-        await source.paint(canvas, 0, i);
-      }
-    } catch {
-      throw new Error(`„${file.name}“ lässt sich nicht öffnen.`);
-    } finally {
-      await source?.close();
+  }
+}
+
+export async function checkPages(file, bytes, preview, signal) {
+  let source;
+  try {
+    source = await openSource(bytes, file.type);
+    async function check(i) {
+      signal?.throwIfAborted();
+      const show = i === 0 && preview && bytes.byteLength >= previewThreshold;
+      const canvas = pageCanvas(source.sizes[i], show ? 1800 : 96);
+      await source.paint(canvas, 0, i);
+      if (show) preview(canvas);
+      if (i > 0) source.cleanup?.(i);
     }
+    // Keep the first sheet, then check two off-screen scans at a time.
+    await check(0);
+    for (let i = 1; i < source.sizes.length; i += 2) {
+      await Promise.all([check(i), i + 1 < source.sizes.length && check(i + 1)]);
+    }
+    return source;
+  } catch {
+    await source?.close();
+    throw new Error(`„${file.name}“ lässt sich nicht öffnen.`);
+  }
+}
+
+export async function validateFiles(files, copies) {
+  checkSelection(files);
+  for (const file of files) {
+    const bytes = await file.arrayBuffer();
+    const source = await checkPages(file, bytes);
+    await source.close();
+    copies?.push({ name: file.name, type: file.type, bytes });
   }
 }
 
@@ -83,7 +242,7 @@ export class Viewer {
     this.onError = onError;
     this.ink = new Ink(container, onInkChange, onError);
     this.frames = [];
-    this.generation = 0;
+    this.active = new Map();
     this.zoom = 1;
     this.angle = 0;
     this.fitPage = false;
@@ -109,11 +268,11 @@ export class Viewer {
         // Some engines dispatch scroll before ResizeObserver when the device turns.
         // Old pixel coordinates then describe a different page in the new layout.
         if (this.restoreAfterReflow()) return;
-        const manual = Math.abs(this.scroller.scrollTop - this.expectedTop) > 1;
+        if (Math.abs(scroller.scrollTop - this.expectedTop) <= 1) return;
         this.expectedTop = this.scroller.scrollTop;
         this.anchor = this.position();
         this.refresh().catch(onError);
-        this.onChange(manual);
+        this.onChange(this.anchor, true);
       });
     });
     new ResizeObserver(() => this.restoreAfterReflow()).observe(scroller);
@@ -124,7 +283,8 @@ export class Viewer {
   get canGrow() { return this.zoom < scales.at(-1); }
 
   clear() {
-    this.generation++;
+    clearTimeout(this.prefetch);
+    this.active.clear();
     this.ink.close();
     this.frames = [];
     const previous = this.source;
@@ -136,14 +296,9 @@ export class Viewer {
     Promise.resolve(previous?.close()).catch(this.onError);
   }
 
-  async open(record, saved) {
-    this.clear();
-    const version = this.generation;
-    const [source] = await Promise.all([openSource(record.bytes, record.mime), this.ink.open(record)]);
-    if (version !== this.generation) {
-      await source.close();
-      return false;
-    }
+  async open(record, saved, signal, prepared) {
+    const [source] = await Promise.all([prepared ?? openSource(record.bytes, record.mime), this.ink.open(record)]);
+    if (signal.aborted) return source.close();
     this.source = source;
     this.zoom = scales.includes(saved?.zoom) ? saved.zoom : 1;
     this.angle = [0, 90, 180, 270].includes(saved?.angle) ? saved.angle : 0;
@@ -161,9 +316,6 @@ export class Viewer {
     });
     this.container.replaceChildren(...this.frames.map(frame => frame.slot));
     this.layout();
-    this.go(saved?.page || 1, saved?.offset || 0);
-    await this.refresh();
-    return version === this.generation;
   }
 
   layout() {
@@ -177,8 +329,7 @@ export class Viewer {
 
   restoreAfterReflow() {
     if (!this.anchor || (this.viewWidth === this.scroller.clientWidth && this.viewHeight === this.scroller.clientHeight)) return false;
-    this.go(this.anchor.page, this.anchor.offset);
-    this.refresh().catch(this.onError);
+    this.go(this.anchor.page, this.anchor.offset).catch(this.onError);
     return true;
   }
 
@@ -207,7 +358,7 @@ export class Viewer {
     return { page: index + 1, offset };
   }
 
-  go(page, offset = 0) {
+  async go(page, offset = 0) {
     if (!this.count) return;
     const frame = this.frames[clamp(page, 1, this.count) - 1];
     this.scroller.scrollTop = frame.slot.offsetTop + clamp(offset * frame.sheet.offsetHeight, 0, this.maxOffset(frame));
@@ -215,7 +366,8 @@ export class Viewer {
     this.anchor = this.position();
     this.viewWidth = this.scroller.clientWidth;
     this.viewHeight = this.scroller.clientHeight;
-    this.onChange(false);
+    this.onChange(this.anchor, false);
+    return this.refresh();
   }
 
   adjust(action) {
@@ -233,51 +385,58 @@ export class Viewer {
       this.zoom = scales[clamp(scales.indexOf(this.zoom) + step, 0, scales.length - 1)];
     }
     this.layout();
-    this.go(position.page, position.offset);
-    this.refresh().catch(this.onError);
+    this.go(position.page, position.offset).catch(this.onError);
   }
 
-  async refresh() {
-    const source = this.source;
-    if (!source) return;
-    const first = Math.max(0, this.indexAt(this.scroller.scrollTop) - 1);
-    const last = Math.min(this.count - 1, this.indexAt(this.scroller.scrollTop + this.scroller.clientHeight) + 1);
-    const pending = [];
-    for (const [i, frame] of this.frames.entries()) {
-      if (this.count > 3 && (i < first || i > last)) {
-        if (frame.key) {
-          frame.key = null;
-          frame.sheet.replaceChildren();
-        }
-        continue;
-      }
-      const { sheet, size } = frame;
-      const ratio = this.angle % 180 ? size.width / size.height : size.height / size.width;
-      const width = Math.max(1, Math.round(Math.min(2400, 3200 / ratio, sheet.clientWidth * Math.min(2, devicePixelRatio))));
-      const key = width + '/' + this.angle;
-      if (frame.key !== key) {
-        frame.key = key;
-        const angle = this.angle;
-        this.ink.mount(sheet, i + 1, size, angle);
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = Math.max(1, Math.round(width * ratio));
-        canvas.dataset.page = String(i + 1);
-        canvas.setAttribute('aria-label', `Seite ${i + 1}`);
-        frame.paint = Promise.resolve().then(() => source.paint(canvas, angle, i)).then(() => {
-          if (frame.key === key && source === this.source) {
-            sheet.querySelector('canvas')?.remove();
-            sheet.prepend(canvas);
-          }
-        }).catch(error => {
-          if (frame.key === key && source === this.source) {
-            frame.key = null;
-            throw error;
-          }
-        });
-      }
-      pending.push(frame.paint);
+  // Paint the target first. Neither a neighbour nor a discarded render can
+  // delay the visible sheet. Work per turn is bounded by the viewport.
+  refresh() {
+    const top = this.scroller.scrollTop;
+    const visible = this.indexAt(top);
+    const bottom = this.indexAt(top + this.scroller.clientHeight - 3);
+    const first = this.count <= 3 ? 0 : Math.max(0, visible - 1);
+    const last = this.count <= 3 ? this.count - 1 : Math.min(this.count - 1, bottom + 1);
+    for (const i of this.active.keys()) {
+      if (i >= first && i <= last) continue;
+      this.active.delete(i);
+      this.source.cleanup?.(i);
+      this.frames[i].sheet.replaceChildren();
     }
-    await Promise.all(pending);
+    const target = this.render(visible);
+    for (let i = visible + 1; i <= bottom; i++) this.render(i).catch(this.onError);
+    // Let rapid jumps settle before decoding off-screen scans.
+    clearTimeout(this.prefetch);
+    this.prefetch = setTimeout(() => {
+      for (let i = bottom + 1; i <= last; i++) this.render(i).catch(this.onError);
+      for (let i = first; i < visible; i++) this.render(i).catch(this.onError);
+    }, 60);
+    return target;
+  }
+
+  render(i) {
+    const { sheet, size } = this.frames[i];
+    const ratio = this.angle % 180 ? size.width / size.height : size.height / size.width;
+    const width = Math.max(1, Math.round(Math.min(2400, 3200 / ratio, sheet.clientWidth * Math.min(2, devicePixelRatio))));
+    const key = width + '/' + this.angle;
+    const active = this.active.get(i);
+    if (active?.key === key) return active.paint;
+    this.ink.mount(sheet, i + 1, size, this.angle);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = Math.max(1, Math.round(width * ratio));
+    canvas.dataset.page = String(i + 1);
+    canvas.setAttribute('aria-label', `Seite ${i + 1}`);
+    const job = { key };
+    this.active.set(i, job);
+    job.paint = this.source.paint(canvas, this.angle, i).then(() => {
+      if (this.active.get(i) !== job) return;
+      sheet.querySelector('canvas')?.remove();
+      sheet.prepend(canvas);
+    }).catch(error => {
+      if (this.active.get(i) !== job) return;
+      this.active.delete(i);
+      throw error;
+    });
+    return job.paint;
   }
 }

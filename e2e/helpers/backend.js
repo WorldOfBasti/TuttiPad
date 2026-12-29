@@ -1,10 +1,19 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startServer as startNode } from '../../server/src/server.mjs';
+
+export const lanHost = process.env.LAN_TEST_HOST || Object.values(networkInterfaces())
+  .flat().find(i => i.family === 'IPv4' && !i.internal)?.address;
+
+export async function lanTLS() {
+  const { TLS_CERT, TLS_KEY } = process.env;
+  if (!TLS_CERT || !TLS_KEY) return;
+  return { cert: await readFile(TLS_CERT), key: await readFile(TLS_KEY) };
+}
 
 // Reuse the existing browser contracts against a fresh Go process per test.
 // The real router must never be a target of these destructive restart tests.

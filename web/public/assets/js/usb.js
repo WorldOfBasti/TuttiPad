@@ -26,7 +26,7 @@ function children(xml, folder) {
     const name = parts.pop();
     if (parts[0] !== 'Noten' || parts.length !== folder.length + 1 ||
         folder.some((part, i) => parts[i + 1] !== part) || !name || name.startsWith('.') ||
-        /[\/\\\x00-\x1f]/.test(name) || (!directory && !/\.pdf$/i.test(name))) continue;
+        /[/\\\x00-\x1f]/.test(name) || (!directory && !/\.pdf$/i.test(name))) continue;
     entries.push({ name, directory });
   }
   return entries.sort((a, b) => b.directory - a.directory || a.name.localeCompare(b.name, 'de', { numeric: true }));
@@ -44,7 +44,18 @@ async function request(url, listing, signal) {
   return response;
 }
 
-export function showUSB(dialog, share, open) {
+export async function pdfBytes(response) {
+  const size = Number(response.headers.get('Content-Length'));
+  if (!Number.isSafeInteger(size) || size <= 0 || size > maxFileBytes) {
+    await response.body?.cancel();
+    throw new Error('Maximal 10 MiB pro PDF.');
+  }
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength !== size) throw new Error('PDF unvollständig. Bitte neu laden.');
+  return bytes;
+}
+
+export function showUSB(dialog, { share, direct }, open) {
   const list = dialog.querySelector('ul');
   const status = dialog.querySelector('[role=status]');
   const back = dialog.querySelector('[data-back]');
@@ -68,16 +79,10 @@ export function showUSB(dialog, share, open) {
     }, 10000);
     try {
       if (file) {
-        const response = await request(path(folder) + encodeURIComponent(file), false, signal);
-        const size = Number(response.headers.get('Content-Length'));
-        if (!Number.isSafeInteger(size) || size <= 0 || size > maxFileBytes) {
-          await response.body?.cancel();
-          throw new Error('Maximal 10 MiB pro PDF.');
-        }
-        const bytes = await response.arrayBuffer();
-        if (bytes.byteLength !== size) throw new Error('PDF unvollständig. Bitte neu laden.');
+        const bytes = direct ? null : await pdfBytes(await request(path(folder) + encodeURIComponent(file), false, signal));
         if (signal.aborted) return;
-        const opened = await open(file, bytes, signal);
+        const opened = await open({ name: file, type: 'application/pdf', bytes, signal,
+          path: direct ? [...folder, file].join('/') : null });
         if (signal.aborted) return;
         if (opened) dialog.close();
         else status.textContent = 'PDF konnte nicht geöffnet werden.';

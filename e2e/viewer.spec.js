@@ -20,13 +20,17 @@ function longScore() {
       `<< /Length ${content.length} >>\nstream\n${content}endstream`);
   }
   objects[1] = `<< /Type /Pages /Count 100 /Kids [${kids.join(' ')}] >>`;
+  return makePDF(objects);
+}
+
+function makePDF(objects) {
   let pdf = '%PDF-1.4\n';
   const offsets = ['0000000000 65535 f '];
   for (const [i, object] of objects.entries()) {
     offsets.push(String(pdf.length).padStart(10, '0') + ' 00000 n ');
     pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
   }
-  return Buffer.from(pdf + `xref\n0 ${offsets.length}\n${offsets.join('\n')}\ntrailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`);
+  return Buffer.from(pdf + `xref\n0 ${offsets.length}\n${offsets.join('\n')}\ntrailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`, 'latin1');
 }
 
 async function turn(page, value) {
@@ -34,6 +38,41 @@ async function turn(page, value) {
   await page.getByRole('textbox', { name: 'Seitenzahl' }).press('Enter');
 }
 const pageField = page => page.getByRole('textbox', { name: 'Seitenzahl' });
+
+test('a PDF with an embedded JPEG keeps its colours and page orientation', async ({ browser }) => {
+  const peer = await openPeer(browser, server.url);
+  const { page } = peer;
+  try {
+    const encoded = await page.evaluate(() => {
+      const sheet = document.createElement('canvas');
+      sheet.width = 640;
+      sheet.height = 960;
+      const ctx = sheet.getContext('2d');
+      ctx.fillStyle = '#e02814';
+      ctx.fillRect(0, 0, 640, 480);
+      ctx.fillStyle = '#1448e0';
+      ctx.fillRect(0, 480, 640, 480);
+      return sheet.toDataURL('image/jpeg').split(',')[1];
+    });
+    const jpeg = Buffer.from(encoded, 'base64').toString('latin1');
+    const paint = 'q 640 0 0 960 0 0 cm /Scan Do Q\n';
+    const score = makePDF([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 640 960] /Resources << /XObject << /Scan 5 0 R >> >> /Contents 4 0 R >>',
+      `<< /Length ${paint.length} >>\nstream\n${paint}endstream`,
+      `<< /Type /XObject /Subtype /Image /Width 640 /Height 960 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n${jpeg}\nendstream`,
+    ]);
+    await upload(page, score);
+    const [top, bottom] = await page.locator('#document canvas').evaluate(canvas =>
+      [0.25, 0.75].map(y => [...canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height * y, 1, 1).data]));
+    expect(top[0]).toBeGreaterThan(200);
+    expect(top[2]).toBeLessThan(40);
+    expect(bottom[0]).toBeLessThan(40);
+    expect(bottom[2]).toBeGreaterThan(200);
+    expect(peer.errors).toEqual([]);
+  } finally { await peer.context.close(); }
+});
 
 test('only one tab can conduct, hand off and recover after reload or departure', async ({ browser }) => {
   const a = await openPeer(browser, server.url);
@@ -608,14 +647,16 @@ test('a failed download can be retried and the last readable part survives loss 
     const first = await upload(host.page);
     await shown(player.page, first);
     interrupt = true;
-    const next = await upload(host.page, null, 'Finale.pdf');
+    // Each failure must require new content. Renaming a cached PDF skips the network.
+    const pdf = await readFile(fixture);
+    const next = await upload(host.page, Buffer.concat([pdf, Buffer.from(' ')]), 'Finale.pdf');
     await expect(player.page.locator('#retry')).toBeVisible();
     await expect(player.page.locator('#message')).toHaveText('Lesefehler.');
     interrupt = false;
     await player.page.getByRole('button', { name: 'Erneut laden' }).click();
     await shown(player.page, next);
     interrupt = true;
-    await upload(host.page, null, 'Encore.pdf');
+    await upload(host.page, Buffer.concat([pdf, Buffer.from('  ')]), 'Encore.pdf');
     await expect(player.page.locator('#retry')).toBeVisible();
     await server.close();
     server = null;
