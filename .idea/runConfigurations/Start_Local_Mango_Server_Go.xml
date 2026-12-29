@@ -1,0 +1,12 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Start Local Mango Server (Go)" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="mkdir -p session &amp;&amp; exec ./evidence/router-local -dir session" />
+    <option name="SCRIPT_WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <option name="INTERPRETER_PATH" value="/bin/sh" />
+    <option name="EXECUTE_IN_TERMINAL" value="false" />
+    <option name="EXECUTE_SCRIPT_FILE" value="false" />
+    <method v="2">
+      <option name="RunConfigurationTask" enabled="true" run_configuration_name="Build Local Mango Server" run_configuration_type="js.build_tools.npm" />
+    </method>
+  </configuration>
+</component>

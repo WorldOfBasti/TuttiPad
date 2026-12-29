@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="GENERAL_MODULE" version="4">
+  <component name="Go" enabled="true" />
+  <component name="NewModuleRootManager">
+    <content url="file://$MODULE_DIR$/mango">
+      <sourceFolder url="file://$MODULE_DIR$/mango/scripts" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/mango/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/mango/tests" isTestSource="true" />
+    </content>
+    <orderEntry type="sourceFolder" forTests="false" />
+    <orderEntry type="module" module-name="server" />
+    <orderEntry type="module" module-name="e2e" scope="TEST" />
+  </component>
+</module>

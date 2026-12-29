@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "paths": {
+      "/assets/*": ["./web/public/assets/*"]
+    },
+    "noEmit": true
+  },
+  "include": [
+    "playwright.config.js",
+    "e2e",
+    "mango/scripts",
+    "mango/tests",
+    "mango/usb/tests",
+    "server",
+    "web/scripts",
+    "web/tests"
+  ]
+}

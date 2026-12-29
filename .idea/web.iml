@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="WEB_MODULE" version="4">
+  <component name="NewModuleRootManager">
+    <content url="file://$MODULE_DIR$/web">
+      <sourceFolder url="file://$MODULE_DIR$/web/public" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/web/scripts" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/web/tests" isTestSource="true" />
+      <excludeFolder url="file://$MODULE_DIR$/web/public/assets/vendor/cmaps" />
+      <excludeFolder url="file://$MODULE_DIR$/web/public/assets/vendor/standard_fonts" />
+      <excludeFolder url="file://$MODULE_DIR$/web/public/assets/vendor/wasm" />
+    </content>
+    <orderEntry type="sourceFolder" forTests="false" />
+  </component>
+</module>

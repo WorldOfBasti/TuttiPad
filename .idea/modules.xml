@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="ProjectModuleManager">
+    <modules>
+      <module fileurl="file://$PROJECT_DIR$/.idea/TuttiPad.iml" filepath="$PROJECT_DIR$/.idea/TuttiPad.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/e2e.iml" filepath="$PROJECT_DIR$/.idea/e2e.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/mango.iml" filepath="$PROJECT_DIR$/.idea/mango.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/mango-usb.iml" filepath="$PROJECT_DIR$/.idea/mango-usb.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/server.iml" filepath="$PROJECT_DIR$/.idea/server.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/web.iml" filepath="$PROJECT_DIR$/.idea/web.iml" />
+    </modules>
+  </component>
+</project>

@@ -10,8 +10,35 @@
 *.sec
 /mango/usb/feed
 
-# Editors and operating systems
+# Only share the IntelliJ project model and the named project launchers.
 .idea/
+!/.idea/
+/.idea/*
+!/.idea/.name
+!/.idea/modules.xml
+!/.idea/vcs.xml
+!/.idea/TuttiPad.iml
+!/.idea/e2e.iml
+!/.idea/mango.iml
+!/.idea/mango-usb.iml
+!/.idea/server.iml
+!/.idea/web.iml
+!/.idea/runConfigurations/
+/.idea/runConfigurations/*
+!/.idea/runConfigurations/Build_Local_Mango_Server.xml
+!/.idea/runConfigurations/Build_Mango_Router_Binary.xml
+!/.idea/runConfigurations/Build_Mango_USB_Package.xml
+!/.idea/runConfigurations/Install_Dependencies.xml
+!/.idea/runConfigurations/Prepare_PDF_Assets.xml
+!/.idea/runConfigurations/Run_E2E_Tests_Chromium.xml
+!/.idea/runConfigurations/Run_Mango_Go_Tests.xml
+!/.idea/runConfigurations/Run_Node_js_Unit_Tests.xml
+!/.idea/runConfigurations/Start_Local_Mango_Server_Go.xml
+!/.idea/runConfigurations/Start_Rehearsal_on_Mango_Wi_Fi.xml
+!/.idea/runConfigurations/Start_TuttiPad_Node_js.xml
+
+# Editors and operating systems
+/out/
 .vscode/
 .DS_Store
 ._*
@@ -23,6 +50,7 @@ node_modules/
 /web/public/precache.json
 
 # USB library builds and Python bytecode
+/mango/usb/.venv/
 *.ipk
 TuttiPad-USB.zip
 __pycache__/

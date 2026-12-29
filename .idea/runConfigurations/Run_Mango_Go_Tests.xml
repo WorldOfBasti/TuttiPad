@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Run Mango Go Tests" type="GoTestRunConfiguration" factoryName="Go Test">
+    <module name="mango" />
+    <working_directory value="$PROJECT_DIR$/mango" />
+    <kind value="DIRECTORY" />
+    <directory value="$PROJECT_DIR$/mango/src" />
+    <framework value="gotest" />
+    <method v="2" />
+  </configuration>
+</component>

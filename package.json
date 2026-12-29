@@ -25,6 +25,7 @@
     "qr": "0.7.2"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1"
+    "@playwright/test": "1.64.1",
+    "@types/node": "22.20.8"
   }
 }
