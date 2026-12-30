@@ -131,6 +131,76 @@ test('a cached app opens an available DAV source locally without a rehearsal ser
   await expect(page.locator('#connection')).toHaveText('Offline');
 });
 
+test('the HTTP Mango remembers only anonymous folders in this browser', async ({ page }) => {
+  const mango = 'http://192.168.8.1:4173';
+  dav = await startWebDAV();
+  // Keep the entire test on loopback, even if a real Mango is on this network.
+  await page.route(mango + '/**', async route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname.startsWith('/api/')) return route.abort();
+    const target = pathname.startsWith('/dav/') ? new URL(dav.url).origin : app.url;
+    await route.fulfill({ response: await route.fetch({ url: target + pathname }) });
+  });
+  await page.goto(mango);
+  expect(await page.evaluate(() => isSecureContext)).toBe(false);
+  await page.locator('#open').click();
+  await add(mango + '/dav/', 'Vereinsnoten');
+  await expect(dialog.locator('#dav-password')).toBeHidden();
+  const remember = dialog.locator('#dav-remember');
+  await expect(remember).not.toBeChecked();
+  await remember.check();
+  await expect(dialog).toContainText('Unverschlüsselt');
+  await button('Verbinden').click();
+  await button('Big Band').click();
+  await expect(dialog.locator('nav strong')).toHaveText('Big Band');
+  await button('Diesen Ordner verwenden').click();
+  await expect(button(webDAVFile)).toBeVisible();
+  const stored = await page.evaluate(async () => {
+    const { saveConnection } = await import('/assets/js/connections.js');
+    for (const source of [{ url: 'https://dav.example/', username: 'test', password: 'secret' },
+      { url: 'https://dav.example/public.php/dav/files/demoToken/' }]) {
+      await saveConnection({ label: 'Privat', ...source }, true).catch(() => {});
+    }
+    return (await import('/assets/js/storage.js')).readLibraries();
+  });
+  expect(stored).toEqual([{ id: expect.any(String), label: 'Vereinsnoten', url: mango + '/dav/', folder: ['Big Band'] }]);
+  await page.reload();
+  await page.locator('#open').click();
+  await button('Vereinsnoten').click();
+  await expect(button(webDAVFile)).toBeVisible();
+  await button('Zurück').click();
+  await button('Vereinsnoten entfernen').click();
+  await button('Entfernen').click();
+  await expect(button('Vereinsnoten')).toHaveCount(0);
+  await page.reload();
+  await page.locator('#open').click();
+  await expect(button('WebDAV hinzufügen')).toBeVisible();
+  await expect(button('Vereinsnoten')).toHaveCount(0);
+  expect(dav.requests.every(r => !r.authorization && r.method === 'PROPFIND')).toBe(true);
+});
+
+test('upgrades older encrypted connections locally and isolates unreadable entries', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { readLibraries, editLibraries } = await import('/assets/js/storage.js');
+    const { listConnections, loadConnection, forgetConnection } = await import('/assets/js/connections.js');
+    const encode = value => new TextEncoder().encode(JSON.stringify(value));
+    const id = 'old', label = 'Verein', host = 'dav.example';
+    const source = { url: 'https://dav.example/dav/', folder: ['Probe'], username: 'test', password: 'demo' };
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encode([id, label, host]) }, key, encode(source));
+    const old = { id, label, host, iv, key, data };
+    await editLibraries(() => [old, { ...old, id: 'damaged' }]);
+    const menu = await listConnections();
+    await forgetConnection('damaged');
+    const rows = await readLibraries();
+    return { menu, keys: Object.keys(rows[0]).sort(), restored: await loadConnection(id) };
+  });
+  expect(result.menu.map(item => item.label)).toEqual(['Verein', 'Mediathek nicht lesbar']);
+  expect(result.keys).toEqual(['data', 'id', 'iv', 'key']);
+  expect(result.restored).toMatchObject({ label: 'Verein', folder: ['Probe'], password: 'demo' });
+});
+
 test.describe('authenticated WebDAV on a loopback TLS fixture', () => {
   test.skip(!process.env.TLS_CERT || !process.env.TLS_KEY, 'Set TLS_CERT and TLS_KEY to test HTTPS WebDAV.');
   test.use({ ignoreHTTPSErrors: true });
@@ -167,7 +237,7 @@ test.describe('authenticated WebDAV on a loopback TLS fixture', () => {
     });
     expect(persisted).toHaveLength(1);
     expect(persisted[0].extractable).toBe(false);
-    for (const value of [webDAVUser.username, webDAVUser.password, '/private/', 'Big Band'])
+    for (const value of [webDAVUser.username, webDAVUser.password, '/private/', 'Big Band', 'Verein', new URL(dav.url).host])
       expect(persisted[0].json).not.toContain(value);
     await page.reload();
     await ready(page);

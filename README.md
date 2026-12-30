@@ -22,7 +22,9 @@ npm ci && npm start
 
 The leader's browser reads directly from WebDAV. The rehearsal server receives the selected PDF and its name. Players need no cloud account. Use HTTPS for both sites when signing in. Check the WebDAV address before entering a password. The selected server can receive it even when the browser blocks access to the response.
 
-Add a separate library for each account or folder. **Auf diesem Gerät merken** saves the connection for anyone using this browser profile. Otherwise it lasts until reload. Removing a connection leaves the remote files and the last offline score intact.
+**Auf diesem Gerät merken** saves the connection only in this browser profile. Anyone using the profile can reopen it. Without this option it lasts until reload. Removing a connection leaves the remote files and the last offline score intact.
+
+On HTTPS, the browser encrypts the entire configuration in IndexedDB. On the Mango’s HTTP page, it stores only the name, anonymous WebDAV address and starting folder in plain text. Use public folder addresses without secrets. Each device and app address has its own libraries.
 
 <details>
 <summary>Allow browser access to WebDAV</summary>

@@ -1,8 +1,8 @@
 import { listFolder, normalizeRoot, readPDF } from './webdav.js';
-import { canRemember, forgetConnection, listConnections, loadConnection, saveConnection } from './connections.js';
+import { canRemember, forgetConnection, listConnections, loadConnection, onMango, saveConnection } from './connections.js';
 
 const mango = { label: 'USB-Noten', url: 'http://192.168.8.1:18473/Noten/', folder: [] };
-export const usbSupported = ['http://192.168.8.1:4173', 'https://tuttipad.de'].includes(location.origin);
+export const usbSupported = onMango || location.origin === 'https://tuttipad.de';
 
 const paths = {
   library: 'M6 17a4 4 0 0 1-1-8 7 7 0 0 1 13 1 4 4 0 0 1 0 8H6Z',
@@ -196,8 +196,14 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
     get('#dav-password').parentElement.hidden = !isSecureContext;
     get('#dav-secret-label').textContent = shareLink.checked ? 'Freigabepasswort (optional)' : 'App-Passwort (optional)';
     remember.parentElement.hidden = !canRemember;
-    form.querySelector('[data-hint]').textContent = !isSecureContext ? 'Anmeldung und Speichern erfordern HTTPS.'
-      : remember.checked ? 'Nur auf einem eigenen Gerät speichern.' : 'Die Verbindung gilt bis zum Neuladen.';
+    const hint = form.querySelector('[data-hint]');
+    if (!canRemember) hint.textContent = 'Speichern ist hier nicht verfügbar.';
+    else if (!isSecureContext) hint.textContent = remember.checked
+      ? 'Unverschlüsselt in diesem Browser. Nur Adressen ohne Zugangsdaten speichern.'
+      : 'Ohne Anmeldung. Die Verbindung gilt bis zum Neuladen.';
+    else hint.textContent = remember.checked
+      ? 'Verschlüsselt in diesem Browser. Nur auf eigenen Geräten speichern.'
+      : 'Die Verbindung gilt bis zum Neuladen.';
   }
   get('#open-device').hidden = !share;
   get('#open-device').onclick = () => {

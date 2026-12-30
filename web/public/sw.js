@@ -1,4 +1,4 @@
-const CACHE = 'tuttipad-shell-v27';
+const CACHE = 'tuttipad-shell-v28';
 
 async function install() {
   const assets = await (await fetch('/precache.json')).json();
