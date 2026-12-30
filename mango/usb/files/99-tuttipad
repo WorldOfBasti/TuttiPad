@@ -17,6 +17,7 @@ while read -r dev path fs rest; do
     source=$path/Noten
 done < /proc/mounts
 
+rm -f /tmp/run/tuttipad-drive
 if grep -q " $target " /proc/mounts; then
     umount -l "$target" || return 1
     rmdir "$target" || return 1
@@ -31,3 +32,5 @@ if ! mount -o remount,bind,ro,nosuid,nodev,noexec "$source" "$target"; then
     umount -l "$target" && rmdir "$target"
     return 1
 fi
+# The server and its workspace are on the same volume, outside the web root.
+ln -s "${source%/Noten}" /tmp/run/tuttipad-drive

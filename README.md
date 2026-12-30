@@ -2,7 +2,7 @@
 
 Share sheet music and sync page turns over Wi-Fi. Anyone on the network can read the score.
 
-[Set up the USB library](mango/usb/INSTALLATION.md) · [Rehearse with the Mango](mango/README.md)
+[Set up the Mango](mango/usb/INSTALLATION.md) · [Rehearse with the Mango](mango/README.md)
 
 ## Try it on your computer (Node.js 22.13+)
 
@@ -22,7 +22,7 @@ Open the repository root with JavaScript and TypeScript, Node.js, Go, Python and
 - **Start TuttiPad (Node.js)** serves the web app with Node.js. The default is [http://127.0.0.1:4173/](http://127.0.0.1:4173/). When using `.env`, follow the URL in the console.
 - **Start Local Mango Server (Go)** builds and serves the same app on [port 4174](http://127.0.0.1:4174/). Select Go 1.25+ in IDEA and make `go` available on `PATH` for npm builds.
 - **Start Rehearsal on Mango Wi-Fi** runs the Node.js server on the Mango Wi-Fi.
-- **Build Mango USB Package** uses the local Python project SDK (3.11+), [usign and curl](mango/usb/README.md).
+- **Build Mango USB Package** builds the server and library together. It needs Python 3.11+, Node.js, Go, [usign and curl](mango/usb/README.md) on the build machine.
 - **Run E2E Tests (Chromium)** runs the browser tests. Install Chromium once with `npx playwright install chromium`.
 
 </details>

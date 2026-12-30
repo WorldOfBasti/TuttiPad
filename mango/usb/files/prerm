@@ -2,6 +2,13 @@
 set -e
 [ -z "${IPKG_INSTROOT:-}" ] || exit 0
 [ "${PKG_UPGRADE:-0}" != 1 ] || exit 0
+/etc/init.d/tuttipad disable
+/etc/init.d/tuttipad stop || :
+rm -f /etc/tuttipad.sha256 /tmp/run/tuttipad-drive
+if [ ! -L /tmp/tuttipad-runtime ]; then
+    rm -f /tmp/tuttipad-runtime/tuttipad
+    rmdir /tmp/tuttipad-runtime 2>/dev/null || :
+fi
 /etc/init.d/lighttpd disable
 /etc/init.d/lighttpd stop
 target=/tmp/run/tuttipad-usb/Noten

@@ -40,14 +40,8 @@ try {
   const flags = `-s -w -X main.address=${new URL(link).host} -X main.revision=${revision.digest('hex')}`;
   execFileSync('go', ['build', '-trimpath', '-ldflags', flags, '-o', output, '.'],
     { cwd: stage, env: { ...process.env, ...target, CGO_ENABLED: '0' }, stdio: 'inherit' });
-  if (!local) {
-    const bytes = await readFile(output);
-    if (bytes.length > 12 * 1024 * 1024) throw Error('Binary exceeds the 12 MiB limit of the init script.');
-    const hash = createHash('sha256').update(bytes).digest('hex');
-    const init = await readFile(new URL('openwrt/tuttipad.init', mango), 'utf8');
-    await writeFile(output + '.init', init.replaceAll('@SHA256@', hash), { mode: 0o755 });
-    console.log(`Generated ${output}.init for SHA-256 ${hash}`);
-  }
+  if (!local && (await readFile(output)).length > 12 * 1024 * 1024)
+    throw Error('Binary exceeds the 12 MiB limit of the init script.');
   console.log(`Bundled ${assets.length} web assets and the QR code for ${link} in ${output}`);
 } finally {
   await rm(stage, { recursive: true, force: true });

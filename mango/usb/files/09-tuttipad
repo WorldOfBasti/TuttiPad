@@ -8,6 +8,8 @@ target=/tmp/run/tuttipad-usb/Noten
 while read -r dev path rest; do
     [ "$path" = "$target" ] || continue
     case "$dev" in
-        /dev/"$DEVNAME"|/dev/"$DEVNAME"[0-9]*) umount -l "$target" && rmdir "$target" ;;
+        /dev/"$DEVNAME"|/dev/"$DEVNAME"[0-9]*)
+            rm -f /tmp/run/tuttipad-drive
+            umount -l "$target" && rmdir "$target" ;;
     esac
 done < /proc/mounts

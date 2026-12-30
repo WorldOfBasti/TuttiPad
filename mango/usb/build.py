@@ -1,8 +1,9 @@
-"""Reproducible Mango IPK, isolated opkg feed and USB archive (Python 3.11+)."""
+"""Build the Mango rehearsal server, signed OpenWrt packages and USB kit."""
 import argparse
 import gzip
 import io
 from hashlib import sha256
+from html import escape
 from pathlib import Path
 import re
 import subprocess
@@ -11,7 +12,8 @@ import tempfile
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.0.0-2"
+VERSION = "1.1.0-1"
+INIT = "etc/init.d/tuttipad"
 ARCH = "mipsel_24kc"
 VENDOR = "https://fw.gl-inet.com/releases/v22.03.4/packages-4.2/mipsel_24kc/packages"
 URL = "https://tuttipad.de/mango/4.3/mipsel_24kc"
@@ -44,13 +46,14 @@ def archive(files):
         for name, data in sorted(files.items()):
             info = tarfile.TarInfo("./" + name)
             info.size = len(data)
-            info.mode = 0o755 if name in ("postinst", "prerm", "postrm") else 0o644
+            info.mode = 0o755 if name in ("postinst", "prerm", "postrm", INIT) else 0o644
             tar.addfile(info, io.BytesIO(data))
     return compress(result.getvalue())
 
 
 def config_package():
     payload = {name: (HERE / "files" / Path(name).name).read_bytes() for name in FILES}
+    payload[INIT] = (HERE.parent / "openwrt/tuttipad.init").read_bytes()
     data = archive(payload)
     control = f"""Package: tuttipad-config
 Version: {VERSION}
@@ -60,7 +63,7 @@ License: MIT
 Section: net
 Maintainer: TuttiPad
 Installed-Size: {len(data)}
-Description: Read-only USB scores for TuttiPad on GL-MT300N-V2
+Description: TuttiPad rehearsal service and read-only USB scores on GL-MT300N-V2
 """
     scripts = {name: (HERE / "files" / name).read_bytes() for name in ("postinst", "prerm", "postrm")}
     ipk = archive({"debian-binary": b"2.0\n", "control.tar.gz": archive({"control": control.encode(), **scripts}),
@@ -124,8 +127,13 @@ def build(work, key, usign):
         # Anyone can reproduce the pinned release without possessing a signing key.
         (feed / "Packages.sig").write_bytes((HERE / "Packages.sig").read_bytes())
     subprocess.run([usign, "-V", "-m", feed / "Packages", "-p", feed / "feed.pub"], check=True)
+    # Keep volatile app builds out of the signed IPK. The verified SSH
+    # bootstrap pins the installer, which in turn pins this exact executable.
+    server = feed / "tuttipad"
+    subprocess.run(["node", "mango/scripts/build.mjs", server], cwd=HERE.parents[1], check=True)
     script = (HERE / "install.sh").read_text(encoding="utf-8")
     for tag, value in {"VENDOR": VENDOR, "URL": URL, "VERSION": VERSION, "PUBLIC": (feed / "feed.pub").read_text().strip(),
+                       "SERVER": digest(server.read_bytes()),
                        "INDEX": digest((feed / "Packages.gz").read_bytes()), "SIZES": "\n".join(sizes)}.items():
         script = script.replace(f"@{tag}@", value)
     (feed / "install.sh").write_bytes(script.encode("utf-8"))
@@ -153,17 +161,27 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         feed = build(Path(temp), args.key, args.usign)
         guide = installation_guide(digest((feed / "install.sh").read_bytes()))
+        command = next(line for line in guide.splitlines() if line.startswith("ssh ") and "/mnt/" in line)
+        start = (HERE / "Start.html").read_text(encoding="utf-8").replace("@COMMAND@", escape(command))
         dest = args.out / "feed"
         dest.mkdir(exist_ok=True)
         with zipfile.ZipFile(args.out / "TuttiPad-USB.zip", "w") as archive_file:
+            archive_file.writestr(zipfile.ZipInfo("Start.html"), start.encode("utf-8"))
+            folder = zipfile.ZipInfo("Noten/")
+            folder.create_system = 3
+            folder.external_attr = (0o40755 << 16) | 0x10
+            archive_file.writestr(folder, b"")
             for file in sorted(feed.iterdir()):
                 data = file.read_bytes()
                 entry = zipfile.ZipInfo("TuttiPad-USB/" + file.name)
                 entry.create_system = 3  # Store Unix file permissions on every build host.
                 entry.external_attr = 0o100644 << 16
+                if file.name == "tuttipad":
+                    entry.compress_type = zipfile.ZIP_DEFLATED
                 archive_file.writestr(entry, data)
                 (dest / file.name).write_bytes(data)
         (args.out / "INSTALLATION.md").write_bytes(guide.encode("utf-8"))
+        (args.out / "Start.html").write_bytes(start.encode("utf-8"))
         for item in [dest / f"tuttipad-config_{VERSION}_{ARCH}.ipk", args.out / "TuttiPad-USB.zip"]:
             print(item, item.stat().st_size, digest(item.read_bytes()))
 

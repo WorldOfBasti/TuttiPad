@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TuttiPad · Mango</title>
+<style>
+  :root { color-scheme: light dark; font: 17px/1.5 system-ui,sans-serif }
+  body { max-width: 34rem; margin: 6vh auto; padding: 0 1.2rem }
+  h1 { font-size: 1.65rem; margin: 0 }
+  h1 + p, small { color: light-dark(#525b62,#bec6c4) }
+  ol { padding-left: 1.4rem }
+  li { margin: .85rem 0 }
+  button, a { display: inline-block; font: inherit; font-weight: 600; cursor: pointer; border: 0;
+    color: white; background: #146647; padding: .6rem 1rem; text-decoration: none; border-radius: .65rem }
+  textarea { display: block; width: 100%; box-sizing: border-box; padding: .65rem; margin: .7rem 0; font-size: .79rem }
+  details { margin: .7rem 0 1.7rem }
+  summary { cursor: pointer }
+  small { display: block; margin-top: 1rem }
+  html[lang=de] [lang=en], html[lang=en] [lang=de] { display: none }
+</style>
+<h1>TuttiPad <span lang="de">einrichten</span><span lang="en">setup</span></h1>
+<p>GL-MT300N-V2 · 4.3.28 / 4.3.31 · exFAT / FAT32</p>
+<ol lang="de">
+  <li><b>TuttiPad-USB</b> und <b>Noten</b> direkt auf den Stick kopieren. Falls <b>Noten</b> schon vorhanden ist, behalten. PDFs dort ablegen.</li>
+  <li>Stick in den Mango stecken und mit dessen Haupt-WLAN verbinden.</li>
+  <li>Befehl ins Terminal einfügen, Enter drücken und das Routerpasswort eingeben. Warten, bis die Probenadresse erscheint.</li>
+</ol>
+<ol lang="en">
+  <li>Copy <b>TuttiPad-USB</b> and <b>Noten</b> to the top level of the drive. Keep any existing <b>Noten</b> folder. Add PDFs there.</li>
+  <li>Plug the drive into the Mango and join its main Wi-Fi.</li>
+  <li>Paste the command into a terminal, press Enter and enter the router password. Wait for the rehearsal address.</li>
+</ol>
+<button type="button" id="copy"><span lang="de">Befehl kopieren</span><span lang="en">Copy command</span></button>
+<span role="status"></span>
+<details>
+  <summary><span lang="de">Befehl anzeigen</span><span lang="en">Show command</span></summary>
+  <textarea readonly rows="6" aria-label="SSH" spellcheck="false">@COMMAND@</textarea>
+</details>
+<a href="http://192.168.8.1:4173/"><span lang="de">Probe öffnen</span><span lang="en">Open rehearsal</span> →</a>
+<small lang="de">Danach reichen Stick und WLAN. Die Ordner „TuttiPad“ und „Noten“ behalten. Alle im Hauptnetz können die Noten lesen.</small>
+<small lang="en">Next time, just plug in the drive and join Wi-Fi. Keep the TuttiPad and Noten folders. Everyone on the main network can read the scores.</small>
+<script>
+  const de = navigator.language.startsWith('de');
+  document.documentElement.lang = de ? 'de' : 'en';
+  document.querySelector('#copy').onclick = async () => {
+    const field = document.querySelector('textarea');
+    const status = document.querySelector('[role=status]');
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = de ? 'Kopiert' : 'Copied';
+    } catch {
+      document.querySelector('details').open = true;
+      field.select();
+      status.textContent = de ? 'Bitte manuell kopieren' : 'Copy manually';
+    }
+  };
+</script>
+</html>
