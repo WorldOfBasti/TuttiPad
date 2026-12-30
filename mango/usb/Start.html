@@ -10,12 +10,13 @@
   h1 + p, small { color: light-dark(#525b62,#bec6c4) }
   ol { padding-left: 1.4rem }
   li { margin: .85rem 0 }
-  button, a { display: inline-block; font: inherit; font-weight: 600; cursor: pointer; border: 0;
+  button, .open { display: inline-block; font: inherit; font-weight: 600; cursor: pointer; border: 0;
     color: white; background: #146647; padding: .6rem 1rem; text-decoration: none; border-radius: .65rem }
   textarea { display: block; width: 100%; box-sizing: border-box; padding: .65rem; margin: .7rem 0; font-size: .79rem }
   details { margin: .7rem 0 1.7rem }
   summary { cursor: pointer }
   small { display: block; margin-top: 1rem }
+  small a { color: inherit }
   html[lang=de] [lang=en], html[lang=en] [lang=de] { display: none }
 </style>
 <h1>TuttiPad <span lang="de">einrichten</span><span lang="en">setup</span></h1>
@@ -36,7 +37,8 @@
   <summary><span lang="de">Befehl anzeigen</span><span lang="en">Show command</span></summary>
   <textarea readonly rows="6" aria-label="SSH" spellcheck="false">@COMMAND@</textarea>
 </details>
-<a href="http://192.168.8.1:4173/"><span lang="de">Probe öffnen</span><span lang="en">Open rehearsal</span> →</a>
+<a class="open" href="http://tuttipad.local/"><span lang="en">Open </span>tuttipad.local<span lang="de"> öffnen</span> →</a>
+<small><span lang="de">Falls der Name nicht funktioniert, öffne</span><span lang="en">If the name doesn’t work, open</span> <a href="http://192.168.8.1:4173/">http://192.168.8.1:4173</a>.</small>
 <small lang="de">Danach reichen Stick und WLAN. Die Ordner „TuttiPad“ und „Noten“ behalten. Alle im Hauptnetz können die Noten lesen.</small>
 <small lang="en">Next time, just plug in the drive and join Wi-Fi. Keep the TuttiPad and Noten folders. Everyone on the main network can read the scores.</small>
 <script>

@@ -1,6 +1,7 @@
 #!/bin/sh
 set -e
 [ -z "${IPKG_INSTROOT:-}" ] || exit 0
+nginx -t
 # Reject a modified base or unreviewed module before enabling the listener.
 echo '4bcae4c8c425ecf7b5b895fb97e09c3b10db68242e7c085a1eac87a26980c169  /etc/lighttpd/lighttpd.conf' | sha256sum -c -
 for file in /etc/lighttpd/conf.d/*.conf; do
@@ -24,6 +25,7 @@ for n in 1 2 3 4 5; do
     sleep 1
     if /etc/init.d/lighttpd running && netstat -lnt | grep -q '0\.0\.0\.0:18473 .*LISTEN'; then
         /etc/init.d/lighttpd enable
+        nginx -s reload
         exit 0
     fi
 done

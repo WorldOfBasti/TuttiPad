@@ -9,10 +9,12 @@ Unzip `TuttiPad-USB.zip` on your computer and open **Start.html**. It works offl
 3. Wait for the drive to mount. Paste the command in a terminal and enter the router password.
 
 ```sh
-ssh root@192.168.8.1 'set -e; f=$(mktemp); trap "rm -f $f" EXIT; cp /mnt/*/TuttiPad-USB/install.sh "$f"; echo "6a1cf92aebe0a22f613df768a5f775c98a86189754bac3c2de23a379708215ac  $f" | sha256sum -c -; sh "$f" /mnt/*/TuttiPad-USB'
+ssh root@192.168.8.1 'set -e; f=$(mktemp); trap "rm -f $f" EXIT; cp /mnt/*/TuttiPad-USB/install.sh "$f"; echo "8d959b86920ba995e43b23d27481f709b5d2e1adee352deb4c2eac3623ff2965  $f" | sha256sum -c -; sh "$f" /mnt/*/TuttiPad-USB'
 ```
 
-**[Open the rehearsal](http://192.168.8.1:4173/)** → **Probe leiten** → **USB-Noten**.
+**[http://tuttipad.local](http://tuttipad.local/)** → **Probe leiten** → **USB-Noten**.
+
+The browser switches to [http://192.168.8.1:4173](http://192.168.8.1:4173/). Open that address directly if the name does not work.
 
 Keep `TuttiPad` and `Noten` on the drive. The server starts automatically. Anyone on the main network can read the PDFs over HTTP. Eject the drive before unplugging it.
 
@@ -20,7 +22,7 @@ Keep `TuttiPad` and `Noten` on the drive. The server starts automatically. Anyon
 <summary>Install online (not yet available)</summary>
 
 ```sh
-ssh root@192.168.8.1 'set -e; f=$(mktemp); trap "rm -f $f" EXIT; wget -O "$f" https://tuttipad.de/mango/4.3/mipsel_24kc/install.sh; echo "6a1cf92aebe0a22f613df768a5f775c98a86189754bac3c2de23a379708215ac  $f" | sha256sum -c -; sh "$f"'
+ssh root@192.168.8.1 'set -e; f=$(mktemp); trap "rm -f $f" EXIT; wget -O "$f" https://tuttipad.de/mango/4.3/mipsel_24kc/install.sh; echo "8d959b86920ba995e43b23d27481f709b5d2e1adee352deb4c2eac3623ff2965  $f" | sha256sum -c -; sh "$f"'
 ```
 
 </details>
@@ -28,7 +30,7 @@ ssh root@192.168.8.1 'set -e; f=$(mktemp); trap "rm -f $f" EXIT; wget -O "$f" ht
 <details>
 <summary>Update or uninstall</summary>
 
-End the rehearsal, copy only the new `TuttiPad-USB` folder and use the new command. Uninstalling removes both services and keeps your files.
+End the rehearsal, copy only the new `TuttiPad-USB` folder and use the new command. Uninstalling removes the local address and services and keeps your files.
 
 **Uninstall**
 

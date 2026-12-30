@@ -12,7 +12,7 @@ import tempfile
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.1.0-1"
+VERSION = "1.2.0-1"
 INIT = "etc/init.d/tuttipad"
 ARCH = "mipsel_24kc"
 VENDOR = "https://fw.gl-inet.com/releases/v22.03.4/packages-4.2/mipsel_24kc/packages"
@@ -24,8 +24,13 @@ PINS = {
     "lighttpd-mod-access": "05e4eab2583ed461da67fc1250843322b97833090a3fd72520fe6c0003311a77",
     "lighttpd-mod-setenv": "206fef25217f175175fd035b06434aa9f3f0e96b7cedacc1d120ec80a6620caf",
     "lighttpd-mod-webdav_min": "4fac916a2988839fddf4bb8a6ddc07eeeecc2273efeb1445dc7d9d4b8233b678",
+    "libexpat": "d4c7368d77f96c2d39b0ebe027e64c6920dbc909b7cdb7c48078322c477ccf9f",
+    "libdaemon": "b7c1eed121ae61a96c302ad97e2251095b61e1aa98f5201ca2171fd0e0409d58",
+    "libavahi-nodbus-support": "c38c88d5ab8a90373a539ba968d94f197ee4ef4c456e1d184af9049550dbd8f6",
+    "avahi-nodbus-daemon": "968931431d76d39e929c43a7d96094e51a17c6e16c8c0e6df85d2796db0a0aef",
 }
 FILES = ["etc/lighttpd/conf.d/99-tuttipad.conf", "etc/nftables.d/tuttipad.nft",
+         "etc/nginx/conf.d/tuttipad.conf", "etc/tuttipad-avahi.conf",
          "etc/hotplug.d/block/09-tuttipad", "etc/hotplug.d/block/99-tuttipad"]
 
 
@@ -58,7 +63,7 @@ def config_package():
     control = f"""Package: tuttipad-config
 Version: {VERSION}
 Architecture: {ARCH}
-Depends: lighttpd (= 1.4.69-1), lighttpd-mod-access (= 1.4.69-1), lighttpd-mod-setenv (= 1.4.69-1), lighttpd-mod-webdav_min (= 1.4.69-1), firewall4, usign
+Depends: lighttpd (= 1.4.69-1), lighttpd-mod-access (= 1.4.69-1), lighttpd-mod-setenv (= 1.4.69-1), lighttpd-mod-webdav_min (= 1.4.69-1), avahi-nodbus-daemon (= 0.8-7), nginx-ssl, firewall4, usign
 License: MIT
 Section: net
 Maintainer: TuttiPad
@@ -93,6 +98,8 @@ def vendor_packages(work, usign):
             if digest(data) != PINS[name] or len(data) != int(fields["Size"]):
                 raise ValueError("Invalid vendor package: " + name)
             # Strip feed-specific fields such as the original filename and size.
+            if name == "libdaemon":
+                fields.setdefault("License", "LGPL-2.1-or-later")
             control = "".join(f"{key}: {fields[key]}\n" for key in
                               ("Package", "Version", "Architecture", "Depends", "License", "Section", "Installed-Size", "Description"))
             records[name] = control, data
@@ -116,7 +123,9 @@ def build(work, key, usign):
         with tarfile.open(fileobj=io.BytesIO(data)) as package:
             raw = package.extractfile("./data.tar.gz").read()
         with tarfile.open(fileobj=io.BytesIO(raw)) as payload:
-            sizes.append(f"{name} {version} {sum((m.size + 1023) // 1024 + 1 for m in payload)}")
+            # Shared directories such as /usr/lib are already on the router.
+            kib = sum((m.size + 1023) // 1024 + 1 for m in payload if not m.isdir())
+            sizes.append(f"{name} {version} {kib}")
     index = "".join(entries).encode()
     (feed / "Packages").write_bytes(index)
     (feed / "Packages.gz").write_bytes(compress(index))
@@ -138,7 +147,7 @@ def build(work, key, usign):
         script = script.replace(f"@{tag}@", value)
     (feed / "install.sh").write_bytes(script.encode("utf-8"))
     (feed / "LICENSES.txt").write_bytes(b"\n\n".join(p.read_bytes() for p in
-        [HERE.parents[1] / "LICENSE", HERE / "licenses/lighttpd.txt", HERE / "licenses/PCRE2.txt"]))
+        [HERE.parents[1] / "LICENSE", *sorted((HERE / "licenses").glob("*.txt"))]))
     return feed
 
 

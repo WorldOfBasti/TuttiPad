@@ -13,6 +13,19 @@ root = '/Noten/'
 subdir = root + 'Big Band/'
 fixtures = Path(__file__).resolve().parents[3] / 'e2e/fixtures'
 
+if host == '192.168.8.1':
+    connection = HTTPConnection('tuttipad.local', timeout=10)
+    try:
+        connection.connect()
+        assert connection.sock.getpeername()[0] == host
+        connection.request('GET', '/')
+        redirect = connection.getresponse()
+        assert redirect.status == 302 and redirect.headers['Location'] == f'http://{host}:4173/'
+        assert redirect.headers['Cache-Control'] == 'no-store'
+        print('tuttipad.local →', redirect.headers['Location'])
+    finally:
+        connection.close()
+
 
 def request(method, path, status, headers=None, body=None):
     connection = HTTPConnection(host, 18473, timeout=180)

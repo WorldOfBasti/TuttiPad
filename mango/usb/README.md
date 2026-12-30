@@ -4,6 +4,8 @@
 
 Put PDFs in `Noten/`. If **USB-Noten** is blocked, tap **Ordner direkt öffnen**.
 
+The Mango announces [tuttipad.local](http://tuttipad.local/) via mDNS on the main Wi-Fi. It redirects to [http://192.168.8.1:4173](http://192.168.8.1:4173/), so saved scores, WebDAV libraries and QR invitations all use the same address.
+
 <details>
 <summary>Build and check the kit</summary>
 

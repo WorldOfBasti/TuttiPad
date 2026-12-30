@@ -15,7 +15,7 @@ case "$(cat /etc/glversion)" in 4.3.28|4.3.31) ;; *) fail 'Firmware nicht freige
 grep -Fqx 'src/gz glinet_packages @VENDOR@' /etc/opkg/distfeeds.conf ||
     fail 'Andere GL.iNet-Paketquelle.'
 ip -4 addr show br-lan | grep -q 'inet 192\.168\.8\.1/24 ' || fail 'Mango-Hauptnetz 192.168.8.1/24 erforderlich.'
-for cmd in usign sha256sum fw4 nft opkg curl; do command -v "$cmd" >/dev/null || fail "$cmd fehlt."; done
+for cmd in usign sha256sum fw4 nft opkg curl nginx; do command -v "$cmd" >/dev/null || fail "$cmd fehlt."; done
 [ -f /etc/hotplug.d/block/10-mount ] && [ -f /var/run/fw4.state ] || fail 'USB-Automount oder Firewall fehlt.'
 nft list table inet fw4 >/dev/null || fail 'Firewall inaktiv.'
 /etc/init.d/firewall enabled || fail 'Firewall-Autostart fehlt.'
@@ -83,6 +83,12 @@ pin=/etc/tuttipad.sha256
 previous=$(cat "$pin" 2>/dev/null || :)
 url=http://192.168.8.1:4173/
 status() { curl -fsS --noproxy '*' -m 3 "${url}api/status" 2>/dev/null; }
+local_url=http://tuttipad.local/
+local_ready() {
+    "$service" running mdns && netstat -lnu | grep -q ':5353 ' &&
+        [ "$(curl --noproxy '*' -sS -m 3 --resolve tuttipad.local:80:192.168.8.1 \
+            -o /dev/null -w '%{redirect_url}' "$local_url")" = "$url" ]
+}
 # Only migrate the old project launcher. Never execute or overwrite an
 # unrelated init script, even if it happens to have the same name.
 if [ -e "$service" ] && ! pkg files tuttipad-config | grep -Fxq "$service"; then
@@ -105,6 +111,15 @@ if [ -z "$current" ]; then
     done
 elif pkg compare-versions "$current" '>>' '@VERSION@'; then
     fail 'Eine neuere Version ist installiert.'
+fi
+# Only add a named host alongside the stock GL.iNet admin site.
+/etc/init.d/nginx running && grep -Fq '/etc/nginx/conf.d/*.conf;' /etc/nginx/nginx.conf &&
+    grep -Eq 'listen +80;' /etc/nginx/conf.d/gl.conf && nginx -t || fail 'Mango-Weboberfläche auf Port 80 prüfen.'
+if ! pkg files tuttipad-config | grep -Fxq /etc/tuttipad-avahi.conf; then
+    for file in /etc/nginx/conf.d/tuttipad.conf /etc/tuttipad-avahi.conf /etc/init.d/avahi-daemon /etc/avahi/avahi-daemon.conf; do
+        [ ! -e "$file" ] || fail "$file existiert bereits."
+    done
+    ! netstat -lnu | grep -q ':5353 ' || fail 'Ein mDNS-Dienst ist bereits aktiv.'
 fi
 # Check all downloads before opkg can write anything. Base libraries stay on the ROM.
 awk '/^Filename: / {file=$2} /^SHA256sum: / {print $2, file}' Packages > checks
@@ -166,7 +181,7 @@ if [ "$current" = '@VERSION@' ]; then
         sh /usr/lib/opkg/info/tuttipad-config.postinst
 fi
 [ "$(readlink /tmp/run/tuttipad-drive)" = "$drive" ] || fail 'Notenordner nicht verfügbar.'
-if [ "$previous" != "$hash" ] || [ "$current" != '@VERSION@' ] || ! status >/dev/null; then
+if [ "$previous" != "$hash" ] || [ "$current" != '@VERSION@' ] || ! status >/dev/null || ! local_ready; then
     check_idle
     echo "$hash" > "$pin.new"
     mv "$pin.new" "$pin"
@@ -176,7 +191,12 @@ fi
 for i in $(seq 1 45); do
     if "$service" running && status | grep -Fq '"clients":'; then
         "$service" enable
-        echo "TuttiPad: $url" >&3
+        if local_ready; then
+            echo "TuttiPad: $local_url" >&3
+        else
+            echo "Lokaler Name nicht verfügbar. Bitte IP-Adresse verwenden." >&3
+        fi
+        echo "IP: $url" >&3
         exit 0
     fi
     sleep 1
