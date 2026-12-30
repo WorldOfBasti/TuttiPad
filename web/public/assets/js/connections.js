@@ -6,7 +6,12 @@ export const canRemember = plain || (isSecureContext && Boolean(crypto.subtle));
 const temporary = new Map();
 const encode = value => new TextEncoder().encode(JSON.stringify(value));
 
-function configuration({ label, url, folder = [], username = '', password = '' }) {
+function configuration({ label, url, folder = [], username = '', password = '', provider, root }) {
+  if (provider) {
+    if (plain || !['google', 'onedrive'].includes(provider) || !root) throw new Error('Ungültige Mediathek.');
+    // Whitelist the bookmark fields. Access tokens and directory listings never belong here.
+    return { label, provider, root };
+  }
   const source = { label, url: normalizeRoot(url, { username, password }), folder: [...folder] };
   if (username || password) Object.assign(source, { username, password });
   return source;
@@ -38,7 +43,8 @@ async function unpack(entry) {
   return source;
 }
 
-function summary(id, { label, url }) {
+function summary(id, { label, url, provider }) {
+  if (provider) return { id, label, provider };
   return { id, label, host: new URL(url).host };
 }
 

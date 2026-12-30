@@ -4,7 +4,7 @@ if (existsSync('.env')) process.loadEnvFile('.env');
 const report = process.env.REPORT_NAME || 'lan-offline';
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['core.spec.js', 'lan.spec.js', 'viewer.spec.js', 'webdav.spec.js'],
+  testMatch: ['core.spec.js', 'lan.spec.js', 'viewer.spec.js', 'webdav.spec.js', 'cloud.spec.js'],
   timeout: 90000,
   expect: { timeout: 15000 },
   workers: 1,

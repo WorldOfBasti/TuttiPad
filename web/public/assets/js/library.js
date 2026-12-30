@@ -1,5 +1,12 @@
 import { canSignIn, listFolder, normalizeRoot, onMango, readPDF } from './webdav.js';
 import { canRemember, forgetConnection, listConnections, loadConnection, saveConnection } from './connections.js';
+import { available, chooseDropbox, cloudClients, prepareCloud, providers, signIn } from './cloud-auth.js';
+import { listCloudFolder, LoginExpired, readCloudPDF } from './cloud.js';
+import { maxFileBytes } from './server-errors.js';
+
+// Only saved folders reuse an access token, and only in the leader's current tab.
+const sessions = new Map();
+export function clearCloudSessions() { sessions.clear(); }
 
 const mango = { label: 'USB-Noten', url: 'http://192.168.8.1:18473/Noten/', folder: [] };
 export const usbSupported = onMango || location.origin === 'https://tuttipad.de';
@@ -54,14 +61,18 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
   const home = get('#library-home'), form = get('#dav-connect'), browser = get('#dav-browser');
   const forget = get('#dav-forget'), title = get('h2'), back = get('[data-back]');
   const status = get('[role=status]'), list = browser.querySelector('ul'), sort = get('select');
-  const choose = get('#dav-select');
+  const choose = get('#dav-select'), switchAccount = get('#cloud-switch');
+  const auth = get('#cloud-connect'), login = get('#cloud-login'), options = get('#cloud-options');
+  const cancel = get('#cloud-cancel');
+  const sections = [home, form, browser, forget, auth];
   const link = get('a'), url = get('#dav-url'), shareLink = get('#dav-share');
   const controller = new AbortController();
   const { signal } = controller;
   let source, picking = false, folder = [], entries = [], slow;
+  let clients, session;
 
   function screen(next, heading) {
-    for (const section of [home, form, browser, forget]) section.hidden = section !== next;
+    for (const section of sections) section.hidden = section !== next;
     title.textContent = heading;
     back.hidden = next === home;
     status.textContent = '';
@@ -70,7 +81,7 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
 
   function setBusy(busy) {
     dialog.setAttribute('aria-busy', String(busy));
-    for (const section of [home, form, browser, forget]) section.inert = busy;
+    for (const section of sections) section.inert = busy;
     back.disabled = busy;
   }
 
@@ -79,14 +90,20 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
     setBusy(true);
     status.textContent = 'Lädt …';
     slow = setTimeout(() => {
-      status.textContent = 'Das Lesen dauert länger. Verbindung prüfen.';
+      status.textContent = !cancel.hidden ? 'Bitte das neue Fenster prüfen.' : 'Das Lesen dauert länger. Verbindung prüfen.';
     }, 10000);
     try {
       await action();
     } catch (error) {
       if (signal.aborted) return;
-      if (error instanceof TypeError || error.name === 'TimeoutError') {
-        status.textContent = source === mango ? 'Mango-WLAN und lokalen Netzwerkzugriff prüfen. Oder den Ordner direkt öffnen.'
+      if (error instanceof LoginExpired) {
+        sessions.delete(source.id);
+        session = null;
+        screen(auth, providers[source.provider]);
+        status.textContent = error.message;
+      } else if (error instanceof TypeError || error.name === 'TimeoutError') {
+        status.textContent = source?.provider ? 'Cloud nicht erreichbar. Internet prüfen oder vom Gerät auswählen.'
+          : source === mango ? 'Mango-WLAN und lokalen Netzwerkzugriff prüfen. Oder den Ordner direkt öffnen.'
           : 'WebDAV nicht erreichbar. Adresse, Verbindung und Browserfreigabe (CORS) prüfen.';
       } else status.textContent = error.message || 'Mediathek nicht verfügbar.';
     } finally {
@@ -100,10 +117,11 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
       const saved = entry === mango ? mango : await loadConnection(entry.id);
       signal.throwIfAborted();
       if (!saved) throw new Error('Mediathek wurde entfernt. Bitte neu öffnen.');
-      await browse(saved);
+      if (saved.provider) await connectCloud(saved);
+      else await browse(saved);
     }));
     const hint = document.createElement('small');
-    hint.textContent = entry === mango ? 'Mango' : entry.host + (entry.temporary ? ' · Nur in diesem Tab' : '');
+    hint.textContent = entry === mango ? 'Mango' : (providers[entry.provider] || entry.host) + (entry.temporary ? ' · Nur in diesem Tab' : '');
     title.append(hint);
     if (entry === mango) return;
     const remove = button('remove', entry.label + ' entfernen', () => {
@@ -111,6 +129,7 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
       forget.querySelector('p').textContent = '„' + entry.label + '“ wird von diesem Gerät entfernt. Die Dateien bleiben auf dem Server.';
       forget.querySelector('button').onclick = () => run(async () => {
         await forgetConnection(entry.id);
+        sessions.delete(entry.id);
         signal.throwIfAborted();
         await menu();
       });
@@ -121,23 +140,89 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
 
   async function menu() {
     source = null;
+    session = null;
+    entries = [];
+    folder = [];
+    list.replaceChildren();
     form.reset();
     screen(home, 'Noten öffnen');
     home.querySelector('ul').replaceChildren();
     if (usbSupported) library(mango);
-    const saved = await listConnections();
+    const [saved, config] = await Promise.all([listConnections(), clients ?? (share ? cloudClients(signal) : {})]);
     signal.throwIfAborted();
+    clients = config;
+    for (const button of options.querySelectorAll('button')) {
+      const { provider } = button.dataset;
+      button.hidden = !clients[provider];
+      button.onclick = () => run(() => connectCloud({ provider, label: providers[provider] }));
+    }
+    options.hidden = !options.querySelector('button:not([hidden])');
+    get('#device-hint').textContent = !share || !navigator.onLine ? 'Offline eine gespeicherte PDF öffnen.'
+      : !isSecureContext ? 'Cloud-Anmeldung nur mit HTTPS. PDF vorher herunterladen.'
+      : options.hidden ? 'Auch für Google Drive, Dropbox, OneDrive, iCloud Drive und Box.' : 'Auch für iCloud Drive und Box.';
     status.textContent = '';
     saved.forEach(library);
   }
+
+  async function connectCloud(saved) {
+    source = saved;
+    const { provider, id } = saved;
+    const dropbox = provider === 'dropbox';
+    if (!share || !available() || !clients[provider]) throw new Error('Cloud nicht verfügbar. Bitte vom Gerät auswählen.');
+    auth.querySelector('p').textContent = dropbox ? 'Nur die gewählte PDF wird mit der Probe geteilt.'
+      : 'Lesezugriff auf alle Dateien. Nur die gewählte PDF wird mit der Probe geteilt.';
+    login.textContent = dropbox ? 'PDF auswählen' : 'Anmelden';
+    login.hidden = false;
+    session = sessions.get(id);
+    if (session?.expires > Date.now()) return browse(saved);
+    sessions.delete(id);
+    screen(auth, providers[provider]);
+    status.textContent = 'Lädt …';
+    login.hidden = true;
+    await prepareCloud(provider, clients[provider], signal);
+    signal.throwIfAborted();
+    login.hidden = false;
+    status.textContent = '';
+  }
+
+  switchAccount.onclick = () => run(() => {
+    sessions.delete(source.id);
+    return connectCloud(source);
+  });
+
+  login.onclick = () => run(async () => {
+    const { provider, id } = source;
+    if (!available()) throw new Error('Offline. Bitte vom Gerät auswählen.');
+    const attempt = new AbortController();
+    const pending = AbortSignal.any([signal, attempt.signal]);
+    cancel.hidden = false;
+    cancel.onclick = () => attempt.abort();
+    status.textContent = 'Bitte im neuen Fenster fortfahren.';
+    let file;
+    try {
+      if (provider === 'dropbox') file = await chooseDropbox(pending);
+      else session = await signIn(provider, clients[provider], pending);
+    } catch (error) {
+      if (attempt.signal.aborted) throw new Error('Abgebrochen.');
+      throw error;
+    } finally {
+      cancel.hidden = true;
+      cancel.onclick = null;
+    }
+    status.textContent = 'Lädt …';
+    if (provider === 'dropbox') return selectPDF(file);
+    await browse(source);
+    if (id) sessions.set(id, session);
+  });
 
   function render() {
     list.replaceChildren();
     const rows = entries.filter(entry => !picking || entry.directory);
     if (sort.value === 'date') rows.sort((a, b) => b.directory - a.directory || b.modified - a.modified);
-    for (const { name, directory, modified } of rows) {
+    for (const entry of rows) {
+      const { name, directory, modified } = entry;
       const { control } = row(list, directory ? 'folder' : 'pdf', name, () => run(() =>
-        directory ? load([...folder, name]) : selectPDF(name)));
+        directory ? load([...folder, source.provider ? entry : name]) : selectPDF(entry)));
       if (sort.value === 'date' && modified) {
         const date = document.createElement('time');
         date.textContent = new Date(modified).toLocaleDateString('de-DE');
@@ -152,15 +237,21 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
     screen(browser, picking ? 'Startordner wählen' : source.label);
     browser.querySelector('[data-hint]').textContent = picking ? 'Alle Unterordner gehören zur Mediathek.'
       : share ? 'Ausgewählte PDF mit der Probe teilen' : 'PDF auf diesem Gerät öffnen';
-    browser.querySelector('strong').textContent = folder.join(' / ') || (source === mango ? 'Noten' : 'Hauptordner');
-    choose.hidden = !picking;
+    browser.querySelector('strong').textContent = folder.map(part => part.name ?? part).join(' / ') ||
+      (source === mango ? 'Noten' : source.root ? 'Startordner' : 'Hauptordner');
+    choose.hidden = !picking && !(source.provider && !source.root && folder.length);
+    choose.classList.toggle('primary', picking);
+    choose.textContent = picking ? 'Mediathek hinzufügen' : 'Ordner als Mediathek speichern';
+    switchAccount.hidden = !source.root || folder.length > 0 || entries.length > 0;
     link.hidden = source !== mango;
     link.href = mango.url;
     render();
   }
 
   async function load(path) {
-    const next = await listFolder(source, [...source.folder, ...path], signal);
+    const next = source.provider
+      ? await listCloudFolder(source.provider, session, path.at(-1)?.id ?? source.root, signal)
+      : await listFolder(source, [...source.folder, ...path], signal);
     signal.throwIfAborted();
     entries = next;
     folder = path;
@@ -177,11 +268,17 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
     await load([]);
   }
 
-  async function selectPDF(name) {
+  async function selectPDF(file) {
+    if (source.provider) return openPDF(file.name, await readCloudPDF(source.provider, session, file, signal));
+    const { name } = file;
     const path = [...source.folder, ...folder];
     // Only the built-in Mango source may stage directly from the router's USB drive.
     const usbPath = source === mango && direct ? [...path, name].join('/') : null;
     const bytes = usbPath ? null : await readPDF(source, path, name, signal);
+    return openPDF(name, bytes, usbPath);
+  }
+
+  async function openPDF(name, bytes, usbPath = null) {
     signal.throwIfAborted();
     const opened = await open({ name, type: 'application/pdf', bytes, signal, usbPath });
     if (opened && !signal.aborted) dialog.close();
@@ -201,8 +298,20 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
       : isSecureContext ? 'Beim Hinzufügen speichert dieser Browser die Verbindung verschlüsselt.'
       : 'Nur im vertrauten WLAN nutzen. Beim Hinzufügen speichert dieser Browser die Zugangsdaten unverschlüsselt.';
   }
-  get('#open-device').hidden = !share;
-  get('#open-device').onclick = () => {
+  get('#open-device').onclick = get('#cloud-device').onclick = () => {
+    if (!share) {
+      const picker = document.createElement('input');
+      picker.type = 'file';
+      picker.accept = 'application/pdf';
+      picker.onchange = () => run(async () => {
+        const file = picker.files[0];
+        if (!file || !/\.pdf$/i.test(file.name)) throw new Error('Bitte eine PDF auswählen.');
+        if (!file.size || file.size > maxFileBytes) throw new Error('Maximal 10 MiB pro PDF.');
+        await openPDF(file.name, await file.arrayBuffer());
+      });
+      picker.click();
+      return;
+    }
     dialog.close();
     document.getElementById('file').click();
   };
@@ -224,10 +333,15 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
     });
   };
   choose.onclick = () => run(async () => {
-    const label = source.label || folder.at(-1) || new URL(source.url).hostname;
-    const saved = { ...source, label, folder };
+    const saved = source.provider
+      ? { provider: source.provider, label: folder.at(-1).name, root: folder.at(-1).id }
+      : { ...source, label: source.label || folder.at(-1) || new URL(source.url).hostname, folder };
     const id = await saveConnection(saved);
     signal.throwIfAborted();
+    if (id && source.provider) {
+      saved.id = id;
+      sessions.set(id, session);
+    }
     form.reset();
     source = saved;
     picking = false;
@@ -248,6 +362,7 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
     clearTimeout(slow);
     form.reset();
     source = null;
+    session = null;
     entries = [];
     folder = [];
     list.replaceChildren();

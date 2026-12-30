@@ -3,7 +3,7 @@ import { readDocument, saveDocument } from './storage.js';
 import { incomingFiles, forgetFiles, shareKey } from './shared-files.js';
 import { checkPages, checkSelection, downloadPart, previewImage, validateFiles, Viewer } from './viewer.js';
 import { pdfBytes } from './webdav.js';
-import { showLibrary, usbSupported } from './library.js';
+import { clearCloudSessions, showLibrary, usbSupported } from './library.js';
 import { Setlist } from './setlist.js';
 import { setupInkTools } from './ink-tools.js';
 
@@ -349,6 +349,7 @@ function choosePart(work) {
 
 function receive(next) {
   const previous = state;
+  if (previous.role === 'leader' && next.role !== 'leader') clearCloudSessions();
   if (library.open && (!connected || next.role !== 'leader')) library.close();
   state = next;
   const changedPiece = state.work?.id !== previous.work?.id;
@@ -419,6 +420,7 @@ function connect() {
     clearTimeout(reconnect);
     reconnect = setTimeout(connect, 800);
     if (connected && library.open) library.close();
+    if (connected) clearCloudSessions();
     connected = false;
     updateTransfer();
     cancelCue();
@@ -502,7 +504,7 @@ $('show-setlist').onclick = () => {
   setlist.show();
 };
 
-// The Mango stages USB snapshots itself. Local and WebDAV files are uploaded
+// The Mango stages USB snapshots itself. Local and remote files are uploaded
 // by the leader. Only the PDF and its name are needed for the rehearsal.
 async function sharePDF(file, headers, prepared, selection) {
   if (!selection) checkSelection([file]);

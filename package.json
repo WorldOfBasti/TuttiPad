@@ -21,6 +21,7 @@
     "report": "playwright show-report playwright-report/lan-offline"
   },
   "dependencies": {
+    "oauth4webapi": "3.8.9",
     "pdfjs-dist": "6.4.299",
     "qr": "0.7.2"
   },

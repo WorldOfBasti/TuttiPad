@@ -13,7 +13,12 @@ test.beforeEach(async ({ page }) => {
   await page.locator('#open').click();
   dialog = page.locator('#library-dialog');
 });
-test.afterEach(async () => {
+test.afterEach(async ({ page }) => {
+  if (page.url().startsWith(mango + '/')) {
+    // Stop reconnects and finish in-flight asset requests before closing loopback.
+    await page.goto('about:blank');
+    await page.unrouteAll({ behavior: 'wait' });
+  }
   await dav?.close();
   dav = null;
   await app?.close();
@@ -159,7 +164,9 @@ async function openMango(page) {
     const { pathname } = new URL(route.request().url());
     if (pathname.startsWith('/api/')) return route.abort();
     const target = pathname.startsWith('/dav/') ? new URL(dav.url).origin : app.url;
-    await route.fulfill({ response: await route.fetch({ url: target + pathname }) });
+    // Firefox preserves Host when rewriting the URL. The Go server checks both.
+    const headers = { ...route.request().headers(), host: new URL(target).host };
+    await route.fulfill({ response: await route.fetch({ url: target + pathname, headers }) });
   });
   await page.goto(mango);
   expect(await page.evaluate(() => isSecureContext)).toBe(false);

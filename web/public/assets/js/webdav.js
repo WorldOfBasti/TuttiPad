@@ -88,7 +88,7 @@ async function request(source, url, listing, signal) {
 }
 
 // Bound the decoded bytes even for compressed or chunked transfers without a known size.
-async function readBytes(response, limit, tooLarge) {
+export async function readBytes(response, limit, tooLarge) {
   const length = response.headers.get('Content-Length');
   if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) {
     await response.body?.cancel();
@@ -120,7 +120,11 @@ export function pdfBytes(response) {
 
 export async function readPDF(source, folder, name, signal) {
   if (!/\.pdf$/i.test(name)) throw new Error('Bitte eine PDF auswählen.');
-  const bytes = await pdfBytes(await request(source, resource(source, folder, name), false, signal));
+  return readPDFResponse(await request(source, resource(source, folder, name), false, signal));
+}
+
+export async function readPDFResponse(response) {
+  const bytes = await pdfBytes(response);
   // Avoid staging a login page returned with HTTP 200. PDF.js still checks every page.
   if (!new TextDecoder().decode(bytes.slice(0, 1024)).trimStart().startsWith('%PDF-'))
     throw new Error('Der Server hat keine PDF geliefert. Anmeldung und Adresse prüfen.');
@@ -158,8 +162,10 @@ function children(xml, folder) {
     const date = props.flatMap(prop => dav(prop, 'getlastmodified'))[0]?.textContent;
     entries.set(name, { name, directory, modified: Date.parse(date) || 0 });
   }
-  return [...entries.values()].sort((a, b) => b.directory - a.directory || a.name.localeCompare(b.name, 'de', { numeric: true }));
+  return [...entries.values()].sort(byName);
 }
+
+export const byName = (a, b) => b.directory - a.directory || a.name.localeCompare(b.name, 'de', { numeric: true });
 
 export async function listFolder(source, folder, signal) {
   const url = resource(source, folder);

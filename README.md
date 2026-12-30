@@ -15,6 +15,19 @@ npm ci && npm start
 3. Select **Gleiche PDF folgt** in the group menu. Turn a page.
 
 <details>
+<summary>Google Drive, Dropbox and OneDrive</summary>
+
+On HTTPS, the leader picks a service under **Noten öffnen**. Only the selected PDF and its name are shared.
+In a Drive or OneDrive subfolder, tap **Ordner als Mediathek speichern** to remember it locally.
+Sign in again after reloading. Dropbox opens one PDF at a time.
+For iCloud Drive, Box or HTTP Mango, use **Vom Gerät auswählen**.
+Download the PDF before going offline.
+
+To enable a service, follow [the setup notes](.env.example), set its public ID in `.env` and run `npm run prepare`.
+
+</details>
+
+<details>
 <summary>Use WebDAV or Nextcloud</summary>
 
 1. Under **Noten öffnen**, tap **WebDAV hinzufügen**. Paste the HTTPS folder URL.
@@ -22,7 +35,7 @@ npm ci && npm start
 3. Sign in if needed. Tap **Verbinden** → pick a folder → **Mediathek hinzufügen**.
 4. Choose a PDF (up to 10 MiB).
 
-Only the leader needs cloud access. The browser saves the login locally.
+The leader's browser saves the WebDAV login locally.
 
 **On the Mango**, the browser saves passwords in plain text. A tampered HTTP page could read them.
 Use trusted Wi-Fi and an app password.

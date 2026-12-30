@@ -153,6 +153,10 @@ dialog p:empty { display: none; }
 #library-dialog svg { flex: none; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #library-dialog :is(#open-device, #add-dav, #dav-select, #dav-forget button) { width: 100%; }
 #library-dialog :is(#add-dav, #dav-select, #dav-forget button) { margin-top: 8px; }
+#cloud-options div { display: flex; flex-wrap: wrap; gap: 6px; }
+#cloud-options button { flex: 1 0 auto; padding: 0 8px; font-size: 15px; }
+#cloud-connect button, #cloud-cancel, #cloud-switch { width: 100%; margin-top: 10px; }
+#cloud-connect[inert] button, #dav-browser[inert] #cloud-switch { display: none; }
 #dav-connect { display: grid; gap: 12px; }
 #dav-connect label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 13px; }
 #dav-connect input { color: var(--accent); }

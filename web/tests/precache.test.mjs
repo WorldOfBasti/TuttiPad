@@ -11,6 +11,9 @@ test('the offline cache and Mango build include all linked files and app icons',
   assert.equal(new Set(paths).size, paths.length);
   assert.ok(paths.includes('/index.html'));
   assert.ok(!paths.some(path => path.includes('quickjs-eval.')));
+  assert.ok(paths.includes('/assets/js/cloud.js') && paths.includes('/assets/js/cloud-auth.js'));
+  assert.ok(!paths.some(path => /cloud\.json|oauth4webapi|onedrive\.html/.test(path)));
+  assert.ok(paths.every(path => path.startsWith('/') && !path.startsWith('//')));
   for (const [, path] of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
     assert.ok(paths.includes(path), path);
   }

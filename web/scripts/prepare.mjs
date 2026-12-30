@@ -1,4 +1,5 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { withNativeJPEG } from './pdf-jpeg.mjs';
 
 const web = new URL('../public/', import.meta.url);
@@ -18,6 +19,8 @@ const assets = [
   '/assets/js/ink-tools.js',
   '/assets/js/setlist.js',
   '/assets/js/connections.js',
+  '/assets/js/cloud.js',
+  '/assets/js/cloud-auth.js',
   '/assets/js/webdav.js',
   '/assets/js/library.js',
   '/assets/js/shared-files.js',
@@ -43,6 +46,18 @@ async function addVendorFile(name, source = name) {
 }
 
 await mkdir(vendor, { recursive: true });
+// Online only. Keep the public IDs and the OAuth library out of the offline shell and Mango.
+const env = new URL('../../.env', import.meta.url);
+if (existsSync(env)) process.loadEnvFile(env);
+await writeFile(new URL('cloud.json', vendor), JSON.stringify({
+  google: process.env.GOOGLE_DRIVE_CLIENT_ID,
+  dropbox: process.env.DROPBOX_APP_KEY,
+  onedrive: process.env.ONEDRIVE_CLIENT_ID,
+}));
+const oauth = new URL('../../node_modules/oauth4webapi/', import.meta.url);
+await copyFile(new URL('build/index.js', oauth), new URL('oauth4webapi.js', vendor));
+await copyFile(new URL('LICENSE.md', oauth), new URL('LICENSE.oauth4webapi', vendor));
+
 await addVendorFile('pdf.mjs', 'legacy/build/pdf.min.mjs');
 await addVendorFile('pdf.worker.mjs', 'legacy/build/pdf.worker.mjs');
 await addVendorFile('pdf_viewer.mjs', 'legacy/web/pdf_viewer.mjs');
