@@ -1,5 +1,10 @@
 import { maxFileBytes } from './server-errors.js';
 
+// Only our local Mango UI may sign in from an HTTP page. The WebDAV
+// destination itself still needs HTTPS, including for Nextcloud share tokens.
+export const onMango = globalThis.location?.origin === 'http://192.168.8.1:4173';
+export const canSignIn = () => globalThis.isSecureContext || onMango;
+
 function addressSpace(host) {
   // URL has already normalized literal IP addresses.
   const ipv4 = /^\d+\.\d+\.\d+\.\d+$/.test(host);
@@ -25,16 +30,21 @@ function parseURL(value, base) {
   } catch { /* Invalid URL or UTF-8 escape. */ }
 }
 
-export function normalizeRoot(value) {
+export function normalizeRoot(value, { username, password } = {}) {
   const url = parseURL(value.trim());
   if (!url) throw new Error('WebDAV-Ordner als vollständige URL ohne Zugangsdaten, Suchparameter oder Fragment eingeben.');
+  const share = /\/(?:s\/[^/]+\/?$|public\.php\/(?:dav|webdav)(?:\/|$))/i.test(decodeURIComponent(url.pathname));
+  if (username || password || share) {
+    if (!canSignIn()) throw new Error('TuttiPad über HTTPS oder auf dem Mango öffnen.');
+    if (url.protocol !== 'https:') throw new Error('Für die Anmeldung eine HTTPS-WebDAV-Adresse verwenden.');
+  }
   if (url.protocol !== 'https:' && !addressSpace(url.hostname)) throw new Error('Für externe Server ist HTTPS erforderlich.');
   if (!url.pathname.endsWith('/')) url.pathname += '/';
   return url.href;
 }
 
 function resource(source, folder, name) {
-  const url = new URL(normalizeRoot(source.url));
+  const url = new URL(normalizeRoot(source.url, source));
   const parts = name === undefined ? folder : [...folder, name];
   if (parts.some(part => !validPart(part) || part.startsWith('.'))) throw new Error('Ungültiger Dateipfad.');
   url.pathname += parts.map(encodeURIComponent).join('/');
@@ -52,12 +62,7 @@ function basic(username, password) {
 
 async function request(source, url, listing, signal) {
   const headers = {};
-  if (source.username || source.password) {
-    if (!globalThis.isSecureContext || url.protocol !== 'https:') {
-      throw new Error('Für die Anmeldung müssen TuttiPad und der WebDAV-Server über HTTPS erreichbar sein.');
-    }
-    headers.Authorization = basic(source.username, source.password || '');
-  }
+  if (source.username || source.password) headers.Authorization = basic(source.username, source.password || '');
   if (listing) {
     headers.Depth = '1';
     // Nextcloud requires this header for PROPFIND on public shares.

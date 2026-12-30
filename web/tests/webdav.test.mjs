@@ -13,13 +13,17 @@ test('DAV roots preserve subfolders and reject ambiguous paths, credentials and 
   ]) assert.throws(() => normalizeRoot(value), Error, value);
 });
 
-test('credentials require both a secure app context and HTTPS, children cannot escape the root', async t => {
+test('ordinary HTTP pages cannot sign in, share tokens require HTTPS and children stay under the root', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected request'); });
   const auth = { username: 'name', password: 'pass' };
   await assert.rejects(listFolder({ ...auth, url: 'https://dav.example' }, []), /HTTPS/);
+  await assert.rejects(listFolder({ url: 'https://dav.example/public.php/dav/files/demo/' }, []), /HTTPS/);
   globalThis.isSecureContext = true;
   t.after(() => { delete globalThis.isSecureContext; });
   await assert.rejects(listFolder({ ...auth, url: 'http://192.168.8.1' }, []), /HTTPS/);
+  for (const path of ['s/demo', 'public.php/dav/files/demo/', '%70ublic.php/webdav/']) {
+    await assert.rejects(listFolder({ url: 'http://192.168.8.1/' + path }, []), /HTTPS/);
+  }
   for (const name of ['../foo.pdf', 'a\\b.pdf', 'a%2fb.pdf', '.x.pdf']) {
     await assert.rejects(readPDF({ url: 'https://dav.example' }, [], name), /Dateipfad/);
   }

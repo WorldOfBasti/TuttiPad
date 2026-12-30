@@ -1,22 +1,19 @@
 import { editLibraries, readLibraries } from './storage.js';
-import { normalizeRoot } from './webdav.js';
+import { normalizeRoot, onMango } from './webdav.js';
 
-export const onMango = location.origin === 'http://192.168.8.1:4173';
 const plain = onMango && !isSecureContext;
 export const canRemember = plain || (isSecureContext && Boolean(crypto.subtle));
 const temporary = new Map();
 const encode = value => new TextEncoder().encode(JSON.stringify(value));
 
-// Only the Mango's HTTP page may store an anonymous address without encryption.
-function anonymous({ label, url, folder, username, password }) {
-  const root = normalizeRoot(url);
-  if (username || password || /\/(?:s\/[^/]+\/$|public\.php\/(?:dav|webdav)\/)/i.test(decodeURIComponent(root)))
-    throw new Error('Zugangsdaten und Freigabelinks nur über HTTPS speichern.');
-  return { label, url: root, folder };
+function configuration({ label, url, folder = [], username = '', password = '' }) {
+  const source = { label, url: normalizeRoot(url, { username, password }), folder: [...folder] };
+  if (username || password) Object.assign(source, { username, password });
+  return source;
 }
 
 async function encrypt(id, source) {
-  // Same-origin app code can still use this key. Only opt in on a trusted device.
+  // Same-origin app code can still use this key.
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encode(id) }, key, encode(source));
@@ -24,7 +21,7 @@ async function encrypt(id, source) {
 }
 
 async function unpack(entry) {
-  if (plain) return anonymous(entry);
+  if (plain) return configuration(entry);
   const { id, label, host, iv, key, data } = entry;
   // Older records bound the visible label and host to the encrypted fields.
   const legacy = label !== undefined;
@@ -56,25 +53,18 @@ export async function listConnections() {
   return items;
 }
 
-export async function saveConnection({ label, url, username = '', password = '', folder = [] }, remember) {
-  const root = normalizeRoot(url);
-  if ((username || password) && (!isSecureContext || new URL(root).protocol !== 'https:'))
-    throw new Error('Zugangsdaten erfordern HTTPS.');
+export async function saveConnection(value) {
+  const source = configuration(value);
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-  const source = { label, url: root, username, password, folder: [...folder] };
-  if (!remember) {
-    temporary.set(id, source);
-    return id;
+  if (canRemember) {
+    try {
+      const entry = plain ? { id, ...source } : await encrypt(id, source);
+      await editLibraries(entries => [...entries, entry]);
+      return id;
+    } catch { /* Keep it in memory only. Never fall back to plaintext on HTTPS. */ }
   }
-  if (!canRemember) throw new Error('Zum Merken der Mediathek ist HTTPS erforderlich.');
-  const local = plain && anonymous(source);
-  try {
-    const entry = local ? { id, ...local } : await encrypt(id, source);
-    await editLibraries(entries => [...entries, entry]);
-  } catch {
-    throw new Error('Speichern fehlgeschlagen. „Auf diesem Gerät merken“ ausschalten und erneut versuchen.');
-  }
-  return id;
+  temporary.set(id, source);
+  return null;
 }
 
 export async function loadConnection(id) {

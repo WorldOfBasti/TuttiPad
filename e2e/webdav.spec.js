@@ -20,10 +20,27 @@ test.afterEach(async () => {
 });
 
 const button = name => dialog.getByRole('button', { name, exact: true });
+const storedLibraries = page => page.evaluate(async () => (await import('/assets/js/storage.js')).readLibraries());
 async function add(url, label) {
   await button('WebDAV hinzufügen').click();
   await dialog.getByLabel('WebDAV-Adresse').fill(url);
   await dialog.getByLabel('Name (optional)', { exact: true }).fill(label);
+}
+
+async function signIn(password = webDAVUser.password) {
+  await add(dav.url + 'private', 'Verein');
+  await dialog.locator('#dav-user').fill(webDAVUser.username);
+  await dialog.locator('#dav-password').fill(password);
+  await button('Verbinden').click();
+}
+
+async function removeLibrary(label) {
+  await button(label + ' entfernen').click();
+  await button('Entfernen').click();
+  // The list is hidden during confirmation. Wait for the IndexedDB write and the refreshed menu.
+  await expect(button('WebDAV hinzufügen')).toBeVisible();
+  await expect(dialog).toHaveAttribute('aria-busy', 'false');
+  await expect(button(label)).toHaveCount(0);
 }
 
 test('library shares just the selected PDF, including on a phone and with late joiners', async ({ browser, page }) => {
@@ -34,7 +51,7 @@ test('library shares just the selected PDF, including on a phone and with late j
     await add(dav.url, 'Orchester');
     await button('Verbinden').click();
     await expect(button('Big Band')).toBeVisible();
-    await button('Diesen Ordner verwenden').click();
+    await button('Mediathek hinzufügen').click();
     const rows = dialog.locator('#dav-browser li > button');
     await expect(rows).toHaveText(['Big Band', 'Adagio.pdf', 'Zugabe.pdf']);
     await dialog.getByLabel('Sortieren nach').selectOption('date');
@@ -81,7 +98,7 @@ test('library shares just the selected PDF, including on a phone and with late j
     await ready(page);
     await page.locator('#open').click();
     await expect(button('WebDAV hinzufügen')).toBeVisible();
-    await expect(button('Orchester')).toHaveCount(0);
+    await expect(button('Orchester')).toBeVisible();
   } finally { await peer.context.close(); }
 });
 
@@ -113,9 +130,8 @@ test('WebDAV errors, cancellation and retry leave the local picker usable', asyn
 test('a cached app opens an available DAV source locally without a rehearsal server', async ({ page }) => {
   dav = await startWebDAV({ origin: app.url });
   await add(dav.url, 'Lokales Archiv');
-  await dialog.locator('#dav-remember').check();
   await button('Verbinden').click();
-  await button('Diesen Ordner verwenden').click();
+  await button('Mediathek hinzufügen').click();
   await expect(button('Adagio.pdf')).toBeVisible();
   await app.close();
   app = null;
@@ -131,11 +147,15 @@ test('a cached app opens an available DAV source locally without a rehearsal ser
   await expect(page.locator('#connection')).toHaveText('Offline');
 });
 
-test('the HTTP Mango remembers only anonymous folders in this browser', async ({ page }) => {
-  const mango = 'http://192.168.8.1:4173';
-  dav = await startWebDAV();
+const mango = 'http://192.168.8.1:4173';
+async function openMango(page) {
   // Keep the entire test on loopback, even if a real Mango is on this network.
+  // Chromium blocks direct requests from a LAN HTTP page to loopback.
+  if (dav.url.startsWith('https:') && test.info().project.use.browserName === 'chromium') {
+    await page.route(dav.url + '**', async route => route.fulfill({ response: await route.fetch() }));
+  }
   await page.route(mango + '/**', async route => {
+    expect(await route.request().headerValue('authorization')).toBeNull();
     const { pathname } = new URL(route.request().url());
     if (pathname.startsWith('/api/')) return route.abort();
     const target = pathname.startsWith('/dav/') ? new URL(dav.url).origin : app.url;
@@ -144,39 +164,57 @@ test('the HTTP Mango remembers only anonymous folders in this browser', async ({
   await page.goto(mango);
   expect(await page.evaluate(() => isSecureContext)).toBe(false);
   await page.locator('#open').click();
+}
+
+test('the Mango only allows anonymous access to HTTP folders', async ({ page }) => {
+  dav = await startWebDAV();
+  await openMango(page);
   await add(mango + '/dav/', 'Vereinsnoten');
-  await expect(dialog.locator('#dav-password')).toBeHidden();
-  const remember = dialog.locator('#dav-remember');
-  await expect(remember).not.toBeChecked();
-  await remember.check();
-  await expect(dialog).toContainText('Unverschlüsselt');
+  await expect(dialog).toContainText('unverschlüsselt');
+  await dialog.locator('#dav-user').fill(webDAVUser.username);
+  await dialog.locator('#dav-password').fill(webDAVUser.password);
+  await button('Verbinden').click();
+  await expect(dialog.getByRole('status')).toContainText('HTTPS');
+  expect(dav.requests).toEqual([]);
+  await dialog.locator('#dav-user').fill('');
+  await dialog.locator('#dav-password').fill('');
   await button('Verbinden').click();
   await button('Big Band').click();
   await expect(dialog.locator('nav strong')).toHaveText('Big Band');
-  await button('Diesen Ordner verwenden').click();
+  await button('Mediathek hinzufügen').click();
   await expect(button(webDAVFile)).toBeVisible();
-  const stored = await page.evaluate(async () => {
-    const { saveConnection } = await import('/assets/js/connections.js');
-    for (const source of [{ url: 'https://dav.example/', username: 'test', password: 'secret' },
-      { url: 'https://dav.example/public.php/dav/files/demoToken/' }]) {
-      await saveConnection({ label: 'Privat', ...source }, true).catch(() => {});
-    }
-    return (await import('/assets/js/storage.js')).readLibraries();
-  });
+  const stored = await storedLibraries(page);
   expect(stored).toEqual([{ id: expect.any(String), label: 'Vereinsnoten', url: mango + '/dav/', folder: ['Big Band'] }]);
   await page.reload();
   await page.locator('#open').click();
   await button('Vereinsnoten').click();
   await expect(button(webDAVFile)).toBeVisible();
   await button('Zurück').click();
-  await button('Vereinsnoten entfernen').click();
-  await button('Entfernen').click();
-  await expect(button('Vereinsnoten')).toHaveCount(0);
+  await removeLibrary('Vereinsnoten');
   await page.reload();
   await page.locator('#open').click();
   await expect(button('WebDAV hinzufügen')).toBeVisible();
   await expect(button('Vereinsnoten')).toHaveCount(0);
   expect(dav.requests.every(r => !r.authorization && r.method === 'PROPFIND')).toBe(true);
+});
+
+test('a failed encryption keeps the library in memory until reload', async ({ page }) => {
+  dav = await startWebDAV({ origin: app.url });
+  await page.evaluate(() => {
+    crypto.subtle.generateKey = async () => { throw new Error('Unavailable'); };
+  });
+  await add(dav.url, 'Probe');
+  await button('Verbinden').click();
+  await button('Mediathek hinzufügen').click();
+  await expect(dialog.getByRole('status')).toContainText('bis zum Neuladen');
+  await button('Zurück').click();
+  await expect(button('Probe')).toContainText('Nur in diesem Tab');
+  expect(await storedLibraries(page)).toEqual([]);
+  await page.reload();
+  await ready(page);
+  await page.locator('#open').click();
+  await expect(button('WebDAV hinzufügen')).toBeVisible();
+  await expect(button('Probe')).toHaveCount(0);
 });
 
 test('upgrades older encrypted connections locally and isolates unreadable entries', async ({ page }) => {
@@ -205,28 +243,53 @@ test.describe('authenticated WebDAV on a loopback TLS fixture', () => {
   test.skip(!process.env.TLS_CERT || !process.env.TLS_KEY, 'Set TLS_CERT and TLS_KEY to test HTTPS WebDAV.');
   test.use({ ignoreHTTPSErrors: true });
 
-  test('remembers only by consent, isolates accounts and limits navigation to the saved folder', async ({ page }) => {
+  test('the Mango saves an HTTPS login only after adding the library and reuses it for PDFs', async ({ page }) => {
+    dav = await startWebDAV({ tls: await lanTLS(), origin: mango });
+    await openMango(page);
+    await signIn();
+    await expect(button('Big Band')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    expect(await storedLibraries(page)).toEqual([]);
+    await page.locator('#open').click();
+    await signIn();
+    await button('Big Band').click();
+    await expect(dialog.locator('nav strong')).toHaveText('Big Band');
+    await button('Mediathek hinzufügen').click();
+    await expect(button(webDAVFile)).toBeVisible();
+    expect(await storedLibraries(page)).toEqual([{
+      id: expect.any(String), label: 'Verein', url: dav.url + 'private/', folder: ['Big Band'], ...webDAVUser,
+    }]);
+    await page.reload();
+    await page.locator('#open').click();
+    await button('Verein').click();
+    await button(webDAVFile).click();
+    await expect(page.locator('#document-name')).toHaveText(webDAVFile);
+    expect(dav.requests.filter(r => r.method === 'GET').map(r => r.authorized)).toEqual([true]);
+    await page.locator('#open').click();
+    await removeLibrary('Verein');
+    expect(await storedLibraries(page)).toEqual([]);
+  });
+
+  test('encrypts added libraries, isolates accounts and limits navigation to the saved folder', async ({ page }) => {
     dav = await startWebDAV({ tls: await lanTLS(), origin: app.url });
     const leaked = [];
     page.on('request', request => {
       if (request.url().startsWith(app.url + '/') && request.headers().authorization) leaked.push(request.url());
     });
-    await add(dav.url + 'private', 'Verein');
-    await dialog.locator('#dav-user').fill(webDAVUser.username);
-    await dialog.locator('#dav-password').fill('wrong');
-    await dialog.locator('#dav-remember').check();
-    await button('Verbinden').click();
+    await signIn('wrong');
     await expect(dialog.getByRole('status')).toContainText('Anmeldung fehlgeschlagen');
+    expect(await storedLibraries(page)).toEqual([]);
     await dialog.locator('#dav-password').fill(webDAVUser.password);
     await button('Verbinden').click();
     await button('Big Band').click();
     await expect(dialog.locator('nav strong')).toHaveText('Big Band');
-    await button('Diesen Ordner verwenden').click();
+    await button('Mediathek hinzufügen').click();
     await expect(button(webDAVFile)).toBeVisible();
     await button('Zurück').click();
     await add(dav.url, 'Privat');
     await button('Verbinden').click();
-    await button('Diesen Ordner verwenden').click();
+    await button('Mediathek hinzufügen').click();
     await button('Zurück').click();
     await expect(button('Verein')).toBeVisible();
     await expect(button('Privat')).toBeVisible();
@@ -235,8 +298,8 @@ test.describe('authenticated WebDAV on a loopback TLS fixture', () => {
       const { readLibraries } = await import('/assets/js/storage.js');
       return (await readLibraries()).map(item => ({ json: JSON.stringify(item), extractable: item.key.extractable }));
     });
-    expect(persisted).toHaveLength(1);
-    expect(persisted[0].extractable).toBe(false);
+    expect(persisted).toHaveLength(2);
+    expect(persisted.every(entry => !entry.extractable)).toBe(true);
     for (const value of [webDAVUser.username, webDAVUser.password, '/private/', 'Big Band', 'Verein', new URL(dav.url).host])
       expect(persisted[0].json).not.toContain(value);
     await page.reload();
@@ -250,11 +313,10 @@ test.describe('authenticated WebDAV on a loopback TLS fixture', () => {
     expect(leaked).toEqual([]);
     await page.locator('#open').click();
     await expect(button('Verein')).toBeVisible();
-    await expect(button('Privat')).toHaveCount(0);
-    await button('Verein entfernen').click();
-    await button('Entfernen').click();
-    await expect(button('Verein')).toHaveCount(0);
-    expect(await page.evaluate(async () => (await import('/assets/js/storage.js')).readLibraries())).toEqual([]);
+    await expect(button('Privat')).toBeVisible();
+    await removeLibrary('Verein');
+    await removeLibrary('Privat');
+    expect(await storedLibraries(page)).toEqual([]);
     expect(dav.requests.every(r => ['OPTIONS', 'PROPFIND', 'GET'].includes(r.method))).toBe(true);
   });
 
@@ -263,29 +325,33 @@ test.describe('authenticated WebDAV on a loopback TLS fixture', () => {
     await add(dav.url + 'index.php/s/demoToken', 'Freigabe');
     await dialog.locator('#dav-share').check();
     await button('Verbinden').click();
-    await button('Diesen Ordner verwenden').click();
+    await button('Mediathek hinzufügen').click();
     await button('Adagio.pdf').click();
     await expect(dialog).toBeHidden();
     expect(dav.requests.every(r => r.path.startsWith('/dav/public.php/dav/files/demoToken/'))).toBe(true);
     expect(dav.requests.some(r => r.method === 'GET')).toBe(true);
   });
 
-  test('a protected folder link uses only the share password for listing and download', async ({ page }) => {
-    dav = await startWebDAV({ tls: await lanTLS(), origin: app.url, sharePassword: 'Probe✓' });
-    await add(dav.url + 's/demoToken', 'Vereinsnoten');
-    await dialog.locator('#dav-user').fill(webDAVUser.username);
-    await dialog.locator('#dav-password').fill(webDAVUser.password);
-    await dialog.locator('#dav-share').check();
-    await expect(dialog.locator('#dav-user')).toBeHidden();
-    const password = dialog.getByLabel('Freigabepasswort (optional)');
-    await expect(password).toHaveValue('');
-    await button('Verbinden').click();
-    await expect(dialog.getByRole('status')).toContainText('Freigabepasswort prüfen');
-    await password.fill('Probe✓');
-    await button('Verbinden').click();
-    await button('Diesen Ordner verwenden').click();
-    await button('Adagio.pdf').click();
-    await expect(page.locator('#document-name')).toHaveText('Adagio.pdf');
-    expect(dav.requests.every(r => r.path.startsWith('/dav/public.php/dav/files/demoToken/') && !r.authorized)).toBe(true);
-  });
+  for (const fromMango of [false, true]) {
+    test('a protected folder link uses only the share password' + (fromMango ? ' on the Mango' : ''), async ({ page }) => {
+      dav = await startWebDAV({ tls: await lanTLS(), origin: fromMango ? mango : app.url, sharePassword: 'Probe✓' });
+      if (fromMango) await openMango(page);
+      await add(dav.url + 's/demoToken', 'Vereinsnoten');
+      await dialog.locator('#dav-user').fill(webDAVUser.username);
+      await dialog.locator('#dav-password').fill(webDAVUser.password);
+      await dialog.locator('#dav-share').check();
+      await expect(dialog.locator('#dav-user')).toBeHidden();
+      const password = dialog.getByLabel('Freigabepasswort (optional)');
+      await expect(password).toHaveValue('');
+      await button('Verbinden').click();
+      await expect(dialog.getByRole('status')).toContainText('Freigabepasswort prüfen');
+      await password.fill('Probe✓');
+      await button('Verbinden').click();
+      await button('Mediathek hinzufügen').click();
+      await button('Adagio.pdf').click();
+      await expect(page.locator('#document-name')).toHaveText('Adagio.pdf');
+      await expect(page.locator('#document canvas').first()).toBeVisible();
+      expect(dav.requests.every(r => r.path.startsWith('/dav/public.php/dav/files/demoToken/') && !r.authorized)).toBe(true);
+    });
+  }
 });

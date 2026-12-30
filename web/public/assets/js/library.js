@@ -1,5 +1,5 @@
-import { listFolder, normalizeRoot, readPDF } from './webdav.js';
-import { canRemember, forgetConnection, listConnections, loadConnection, onMango, saveConnection } from './connections.js';
+import { canSignIn, listFolder, normalizeRoot, onMango, readPDF } from './webdav.js';
+import { canRemember, forgetConnection, listConnections, loadConnection, saveConnection } from './connections.js';
 
 const mango = { label: 'USB-Noten', url: 'http://192.168.8.1:18473/Noten/', folder: [] };
 export const usbSupported = onMango || location.origin === 'https://tuttipad.de';
@@ -40,7 +40,7 @@ function connection(form) {
   const password = form.querySelector('#dav-password').value;
   if (form.querySelector('#dav-share').checked) {
     const endpoint = new URL(url);
-    if (!isSecureContext || endpoint.protocol !== 'https:' || !sharePath.test(endpoint.pathname))
+    if (!sharePath.test(endpoint.pathname))
       throw new Error('Bitte einen gültigen HTTPS-Freigabelink verwenden.');
     endpoint.pathname = endpoint.pathname.replace(sharePath, '/public.php/dav/files/$1/');
     url = endpoint.href;
@@ -54,7 +54,7 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
   const home = get('#library-home'), form = get('#dav-connect'), browser = get('#dav-browser');
   const forget = get('#dav-forget'), title = get('h2'), back = get('[data-back]');
   const status = get('[role=status]'), list = browser.querySelector('ul'), sort = get('select');
-  const choose = get('#dav-select'), remember = get('#dav-remember');
+  const choose = get('#dav-select');
   const link = get('a'), url = get('#dav-url'), shareLink = get('#dav-share');
   const controller = new AbortController();
   const { signal } = controller;
@@ -189,21 +189,17 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
   }
 
   function hints() {
-    const canShare = sharePath.test(url.value.trim()) && isSecureContext;
+    const signIn = canSignIn();
+    const address = url.value.trim();
+    const canShare = signIn && /^https:/i.test(address) && sharePath.test(address);
     shareLink.parentElement.hidden = !canShare;
     if (!canShare) shareLink.checked = false;
-    get('#dav-user').parentElement.hidden = !isSecureContext || shareLink.checked;
-    get('#dav-password').parentElement.hidden = !isSecureContext;
+    get('#dav-user').parentElement.hidden = !signIn || shareLink.checked;
+    get('#dav-password').parentElement.hidden = !signIn;
     get('#dav-secret-label').textContent = shareLink.checked ? 'Freigabepasswort (optional)' : 'App-Passwort (optional)';
-    remember.parentElement.hidden = !canRemember;
-    const hint = form.querySelector('[data-hint]');
-    if (!canRemember) hint.textContent = 'Speichern ist hier nicht verfügbar.';
-    else if (!isSecureContext) hint.textContent = remember.checked
-      ? 'Unverschlüsselt in diesem Browser. Nur Adressen ohne Zugangsdaten speichern.'
-      : 'Ohne Anmeldung. Die Verbindung gilt bis zum Neuladen.';
-    else hint.textContent = remember.checked
-      ? 'Verschlüsselt in diesem Browser. Nur auf eigenen Geräten speichern.'
-      : 'Die Verbindung gilt bis zum Neuladen.';
+    form.querySelector('[data-hint]').textContent = !canRemember ? 'Die Verbindung gilt bis zum Neuladen.'
+      : isSecureContext ? 'Beim Hinzufügen speichert dieser Browser die Verbindung verschlüsselt.'
+      : 'Nur im vertrauten WLAN nutzen. Beim Hinzufügen speichert dieser Browser die Zugangsdaten unverschlüsselt.';
   }
   get('#open-device').hidden = !share;
   get('#open-device').onclick = () => {
@@ -219,7 +215,6 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
     get('#dav-password').value = '';
     hints();
   };
-  remember.onchange = hints;
   form.onsubmit = event => {
     event.preventDefault();
     run(async () => {
@@ -231,13 +226,14 @@ export function showLibrary(dialog, { share, usb, direct }, open) {
   choose.onclick = () => run(async () => {
     const label = source.label || folder.at(-1) || new URL(source.url).hostname;
     const saved = { ...source, label, folder };
-    await saveConnection(saved, remember.checked);
+    const id = await saveConnection(saved);
     signal.throwIfAborted();
     form.reset();
     source = saved;
     picking = false;
     folder = [];
     showFolder();
+    if (!id) status.textContent = 'Speichern nicht möglich. Die Verbindung gilt bis zum Neuladen.';
   });
   sort.onchange = render;
   get('[data-refresh]').onclick = () => run(() => load(folder));
