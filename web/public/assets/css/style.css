@@ -130,17 +130,38 @@ dialog::backdrop { background: #192e2960; }
 .dialog-header { justify-content: space-between; }
 .dialog-header h2 { margin: 0; font-size: 19px; }
 .dialog-header button { font-size: 22px; min-width: 44px; }
-dialog input:not([type="file"]) { min-height: 44px; width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 16px; }
+dialog input:not([type="file"], [type="checkbox"]) { min-height: 44px; width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 16px; }
 dialog p { margin: 8px 0 0; font-size: 13px; }
 dialog p:empty { display: none; }
 .invite-address { margin-top: 8px; }
 .invite-address button { white-space: nowrap; }
 #invite-qr { display: block; background: #fff; margin: 8px auto; max-width: 100%; height: auto; }
-#usb-dialog nav { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
-#usb-dialog strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#usb-dialog ul { list-style: none; padding: 0; display: grid; gap: 6px; max-height: 45dvh; overflow: auto; }
-#usb-dialog li button { width: 100%; text-align: left; overflow-wrap: anywhere; }
-#usb-dialog a { color: var(--accent); }
+#library-dialog { padding-top: 10px; overflow-wrap: anywhere; overscroll-behavior: contain; }
+#library-dialog .dialog-header { margin: 0 -8px 8px 0; gap: 4px; }
+#library-dialog [data-back] { margin-left: -10px; }
+#library-title { flex: 1; outline: 0; }
+#library-dialog :is(h3, p, small) { color: var(--muted); font-size: 13px; }
+#library-dialog h3 { margin: 16px 0 6px; font-weight: 600; }
+#library-dialog ul { list-style: none; margin: 0; padding: 0; max-height: 44dvh; overflow: auto; overscroll-behavior: contain; }
+#library-dialog li { display: flex; align-items: center; border-top: 1px solid var(--border); }
+#library-dialog :is(li > button:first-child, #add-dav, #open-device) { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; padding: 10px; }
+#library-dialog li > button { border: 0; background-color: transparent; }
+#library-dialog li > button:hover { background-color: var(--hover); }
+#library-dialog li > button:focus-visible { outline-offset: -2px; }
+#library-dialog :is(small, time) { display: block; color: var(--muted); font-size: 12px; }
+#library-dialog time { margin-left: auto; white-space: nowrap; }
+#library-dialog svg { flex: none; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#library-dialog :is(#open-device, #add-dav, #dav-select, #dav-forget button) { width: 100%; }
+#library-dialog :is(#add-dav, #dav-select, #dav-forget button) { margin-top: 8px; }
+#dav-connect { display: grid; gap: 12px; }
+#dav-connect label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 13px; }
+#dav-connect input { color: var(--accent); }
+#dav-connect .check { display: flex; gap: 8px; align-items: center; min-height: 36px; cursor: pointer; font-size: 15px; }
+#dav-connect .check input { width: 19px; height: 19px; margin: 0; accent-color: var(--accent); }
+#dav-connect p { margin: -10px 0 0; }
+#dav-browser nav { display: flex; align-items: center; gap: 6px; margin: 10px -8px 6px 0; }
+#dav-browser strong { flex: 1; min-width: 0; }
+#dav-browser a { display: inline-block; color: var(--accent); margin-top: 12px; }
 #setlist { margin: 12px 0; padding: 0; list-style: none; }
 #setlist li { padding: 6px 0; border-top: 1px solid var(--border); }
 #setlist li > button:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; }

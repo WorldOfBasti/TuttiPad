@@ -62,8 +62,8 @@ async function check(engine, mode) {
       await page.locator('#role').click();
     }
     await page.locator('#show-usb').click({ timeout: 10000 });
-    const dialog = page.locator('#usb-dialog');
-    const folder = dialog.getByRole('button', { name: 'Big Band /' });
+    const dialog = page.locator('#library-dialog');
+    const folder = dialog.getByRole('button', { name: 'Big Band', exact: true });
     await expect(dialog.locator('[role=status]')).not.toHaveText(/^(Lädt …|Das Lesen dauert länger)/, { timeout: 190000 });
     const message = await dialog.locator('[role=status]').innerText();
     if (message) {

@@ -54,3 +54,5 @@ export const removePiece = id => write('setlist', (list, records) => {
 });
 export const readAnnotations = async fingerprint => await read('annotations:' + fingerprint) || [];
 export const editAnnotations = (fingerprint, edit) => write('annotations:' + fingerprint, edit);
+export const readLibraries = async () => await read('libraries') || [];
+export const editLibraries = edit => write('libraries', edit);

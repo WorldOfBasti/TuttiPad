@@ -1,11 +1,10 @@
 import * as pdfjs from '../vendor/pdf.mjs';
 import { EventBus, PDFViewer, RenderingStates } from '../vendor/pdf_viewer.mjs';
 import { Ink } from './ink.js';
-import { responseError } from './server-errors.js';
+import { maxFileBytes, responseError } from './server-errors.js';
 pdfjs.GlobalWorkerOptions.workerSrc = '/assets/vendor/pdf.worker.mjs';
 
 const types = ['application/pdf', 'image/png', 'image/jpeg'];
-export const maxFileBytes = 10 * 1024 * 1024;
 const scales = [0.75, 1, 1.25, 1.5, 2];
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 

@@ -91,7 +91,7 @@
       </div>
       <div id="view-slot"></div>
       <div id="session-actions">
-        <button id="open" class="primary" type="button" aria-label="Noten öffnen" title="Eine Datei oder mehrere Stimmen eines Stücks öffnen" hidden>
+        <button id="open" class="primary" type="button" aria-label="Noten öffnen" aria-haspopup="dialog" title="Noten öffnen" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V5h7l2 3h8v3M3 19l3-8h16l-3 8Z"/></svg>
           <span id="open-label">Noten öffnen</span>
         </button>
@@ -161,20 +161,57 @@
       </div>
       <p id="invite-message" role="status"></p>
     </dialog>
-    <dialog id="usb-dialog" aria-labelledby="usb-heading">
+    <dialog id="library-dialog" aria-labelledby="library-title">
       <div class="dialog-header">
-        <h2 id="usb-heading">USB-Noten</h2>
-        <button type="button" data-close aria-label="USB-Noten schließen">×</button>
+        <button type="button" class="icon" data-back aria-label="Zurück" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        </button>
+        <h2 id="library-title" tabindex="-1">Noten öffnen</h2>
+        <button type="button" class="icon" data-close aria-label="Schließen">×</button>
       </div>
-      <p data-hint></p>
-      <nav aria-label="Notenordner">
-        <button type="button" data-back>Zurück</button>
-        <strong></strong>
-        <button type="button" data-refresh>Neu laden</button>
-      </nav>
+      <section id="library-home">
+        <button type="button" id="open-device">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V5h7l2 3h8v3M3 19l3-8h16l-3 8Z"/></svg>
+          Vom Gerät auswählen
+        </button>
+        <h3>Mediatheken</h3>
+        <ul aria-label="Mediatheken"></ul>
+        <button type="button" id="add-dav">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+          WebDAV hinzufügen
+        </button>
+      </section>
+      <form method="dialog" id="dav-connect" autocomplete="off" hidden>
+        <label>WebDAV-Adresse oder Nextcloud-Freigabelink<input id="dav-url" type="url" required placeholder="https://…" maxlength="2048" autocapitalize="none" spellcheck="false" /></label>
+        <label class="check" hidden><input id="dav-share" type="checkbox" /> Als Nextcloud-Freigabelink öffnen</label>
+        <label>Name (optional)<input id="dav-name" maxlength="80" placeholder="z. B. Big Band" /></label>
+        <label>Benutzername (optional)<input id="dav-user" maxlength="255" autocapitalize="none" spellcheck="false" /></label>
+        <label><span id="dav-secret-label">App-Passwort (optional)</span><input id="dav-password" type="password" maxlength="1024" /></label>
+        <label class="check"><input id="dav-remember" type="checkbox" /> Auf diesem Gerät merken</label>
+        <p data-hint></p>
+        <button class="primary" type="submit">Verbinden</button>
+      </form>
+      <section id="dav-browser" hidden>
+        <p data-hint></p>
+        <nav aria-label="Notenordner">
+          <strong></strong>
+          <select aria-label="Sortieren nach">
+            <option value="name">Name</option>
+            <option value="date">Datum</option>
+          </select>
+          <button type="button" class="icon" data-refresh aria-label="Neu laden" title="Neu laden">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 7"/></svg>
+          </button>
+        </nav>
+        <ul aria-label="Ordner und PDFs"></ul>
+        <button type="button" class="primary" id="dav-select">Diesen Ordner verwenden</button>
+        <a target="_blank" rel="noopener noreferrer" hidden>Ordner direkt öffnen</a>
+      </section>
+      <section id="dav-forget" hidden>
+        <p></p>
+        <button type="button">Entfernen</button>
+      </section>
       <p role="status"></p>
-      <ul aria-label="Ordner und PDFs"></ul>
-      <a target="_blank" rel="noopener noreferrer">Ordner direkt öffnen</a>
     </dialog>
     <dialog id="setlist-dialog" aria-labelledby="setlist-heading">
       <div class="dialog-header">

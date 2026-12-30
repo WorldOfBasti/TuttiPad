@@ -2,7 +2,8 @@ import { responseError } from './server-errors.js';
 import { readDocument, saveDocument } from './storage.js';
 import { incomingFiles, forgetFiles, shareKey } from './shared-files.js';
 import { checkPages, checkSelection, downloadPart, previewImage, validateFiles, Viewer } from './viewer.js';
-import { pdfBytes, showUSB, usbSupported } from './usb.js';
+import { pdfBytes } from './webdav.js';
+import { showLibrary, usbSupported } from './library.js';
 import { Setlist } from './setlist.js';
 import { setupInkTools } from './ink-tools.js';
 
@@ -39,6 +40,7 @@ let sharedFiles = [];
 let failedPart = '';
 let localPDF, incoming, stageReady;
 const preview = $('preview');
+const library = $('library-dialog');
 const recent = new Map();
 
 // Keep a small tab-local cache. Only the current file is persisted for offline use.
@@ -117,7 +119,7 @@ function updateChrome() {
   $('role').hidden = !connected || !canLead;
   $('role').disabled = busy;
   $('role').textContent = leader ? 'Leitung abgeben' : 'Probe leiten';
-  $('open').hidden = !leader;
+  $('open').hidden = connected && !leader;
   $('open').disabled = busy;
   $('open-label').textContent = uploading ? 'Öffnet …' : 'Noten öffnen';
   $('file').disabled = !leader || busy;
@@ -347,6 +349,7 @@ function choosePart(work) {
 
 function receive(next) {
   const previous = state;
+  if (library.open && (!connected || next.role !== 'leader')) library.close();
   state = next;
   const changedPiece = state.work?.id !== previous.work?.id;
   // Turning a page does not change the toolbar, the score or the selected voice.
@@ -415,6 +418,7 @@ function connect() {
     stream.close();
     clearTimeout(reconnect);
     reconnect = setTimeout(connect, 800);
+    if (connected && library.open) library.close();
     connected = false;
     updateTransfer();
     cancelCue();
@@ -470,60 +474,66 @@ $('role').onclick = async () => {
   }
 };
 
-$('open').onclick = () => $('file').click();
-$('show-usb').onclick = () => {
+function openLibrary(usb = false) {
   closePanel();
   const share = connected;
   const direct = share && state.staging && state.usbStage;
-  showUSB($('usb-dialog'), { share, direct }, async usb => {
-    const { name, type, bytes, signal } = usb;
+  showLibrary(library, { share, usb, direct }, async selection => {
+    const { name, type, bytes, signal } = selection;
     if (share) {
       if (!connected || state.role !== 'leader') return false;
-      const file = state.staging ? usb : new File([bytes], name, { type });
-      return publishFiles([file], { usb });
+      const file = state.staging ? selection : new File([bytes], name, { type });
+      return publishFiles([file], { selection });
     }
-    const source = await checkPages(usb, bytes, null, signal);
+    const source = await checkPages(selection, bytes, null, signal);
     if (signal.aborted || connected) {
       await source.close();
       return false;
     }
     clearView();
-    await display({ bytes, id: 'usb-' + randomID(), name, mime: type }, source);
+    await display({ bytes, id: 'library-' + randomID(), name, mime: type }, source);
     return true;
   });
-};
+}
+$('open').onclick = () => openLibrary();
+$('show-usb').onclick = () => openLibrary(true);
 $('show-setlist').onclick = () => {
   closePanel();
   setlist.show();
 };
 
-// A USB selection stages a private snapshot on the Mango. The leader only
-// downloads it for validation. A local file travels in the opposite direction.
-async function sharePDF(file, headers, prepared, usb) {
-  if (!usb) checkSelection([file]);
+// The Mango stages USB snapshots itself. Local and WebDAV files are uploaded
+// by the leader. Only the PDF and its name are needed for the rehearsal.
+async function sharePDF(file, headers, prepared, selection) {
+  if (!selection) checkSelection([file]);
   const controller = new AbortController();
-  const signal = usb ? AbortSignal.any([controller.signal, usb.signal]) : controller.signal;
-  const transfer = state.livePreview && (usb || file.size >= 2 * 1024 * 1024) ? { 'X-TuttiPad-Preview': randomID() } : null;
+  const signal = selection ? AbortSignal.any([controller.signal, selection.signal]) : controller.signal;
+  const minPreviewBytes = 2 * 1024 * 1024;
+  const size = selection?.bytes?.byteLength ?? file.size;
+  const transfer = state.livePreview && (selection?.usbPath || size >= minPreviewBytes)
+    ? { 'X-TuttiPad-Preview': randomID() } : null;
   // A small JPEG can overtake a multi-megabyte POST on another connection.
   // Only the optional preview waits for the server to announce the transfer.
   const announced = transfer && !prepared && new Promise(resolve => { stageReady = resolve; });
   let checking, pending;
   try {
     const metadata = { ...headers, ...transfer };
-    const snapshot = usb?.path && await post('stage', null, { ...metadata, 'X-TuttiPad-USB': encodeURIComponent(usb.path) }, signal);
-    const bytes = snapshot ? await pdfBytes(snapshot) : (usb?.bytes ?? await file.arrayBuffer());
+    const snapshot = selection?.usbPath && await post('stage', null, { ...metadata, 'X-TuttiPad-USB': encodeURIComponent(selection.usbPath) }, signal);
+    const bytes = snapshot ? await pdfBytes(snapshot) : (selection?.bytes ?? await file.arrayBuffer());
     let image, sending = true;
     function previewPage(canvas) {
       if (signal.aborted || !connected || state.role !== 'leader') return;
       showPreview(canvas, 'Vorschau · Wird geteilt …');
-      if (transfer && sending) image = previewImage(canvas).catch(() => null);
+      // The size of a USB snapshot is only known once it arrives.
+      if (transfer && sending && bytes.byteLength >= minPreviewBytes) image = previewImage(canvas).catch(() => null);
     }
     // Start encoding early, but only send after all pages pass validation.
     if (!prepared) checking = checkPages(file, bytes, previewPage, signal);
     const staged = snapshot || post('stage', bytes, metadata, signal).finally(() => { sending = false; });
     if (announced) Promise.all([checking, announced]).then(async () => {
       const blob = await image;
-      if (blob && sending && connected && state.role === 'leader') await post('preview', blob, transfer, signal);
+      if (blob && sending && connected && state.role === 'leader' && state.pending)
+        await post('preview', blob, transfer, signal);
     }).catch(() => { /* Optional, fall back to the PDF range preview. */ });
     const [response, source] = await Promise.all([staged, checking]);
     const id = response.headers.get('X-TuttiPad-Stage');
@@ -531,6 +541,8 @@ async function sharePDF(file, headers, prepared, usb) {
     // The session event can arrive before or after the HTTP acknowledgment.
     pending = localPDF = { id, bytes, source, timer: setTimeout(discardLocalPDF, 30000) };
     await post('document', null, { 'X-TuttiPad-Stage': id }, signal);
+    // On a fast USB read the shared document can arrive before JPEG encoding finishes.
+    sending = false;
   } catch (error) {
     controller.abort();
     if (transfer) post('preview', null, transfer).catch(() => {});
@@ -543,7 +555,7 @@ async function sharePDF(file, headers, prepared, usb) {
   }
 }
 
-async function publishFiles(files, { takeLead = false, title = '', prepared = false, usb } = {}) {
+async function publishFiles(files, { takeLead = false, title = '', prepared = false, selection } = {}) {
   if (!files.length || uploading || !connected) return false;
   discardLocalPDF();
   uploading = true;
@@ -557,8 +569,8 @@ async function publishFiles(files, { takeLead = false, title = '', prepared = fa
     if (files.length === 1) {
       const file = files[0];
       const metadata = { ...headers, 'Content-Type': file.type, 'X-File-Name': encodeURIComponent(file.name) };
-      if (stage) await sharePDF(file, metadata, prepared || takeLead, usb);
-      else await post('document', file, metadata);
+      if (stage) await sharePDF(file, metadata, prepared || takeLead, selection);
+      else await post('document', file, metadata, selection?.signal);
     } else {
       const form = new FormData();
       for (const file of files) form.append('file', file);
@@ -566,7 +578,8 @@ async function publishFiles(files, { takeLead = false, title = '', prepared = fa
     }
     return true;
   } catch (error) {
-    if (!usb?.signal.aborted) showError(error);
+    if (selection) throw error;
+    showError(error);
     return false;
   } finally {
     uploading = false;
@@ -663,7 +676,7 @@ for (const action of ['rotate', 'larger', 'smaller', 'fit', 'paged']) {
 document.addEventListener('keydown', event => {
   if (!current || event.altKey || preview.open ||
       event.target.closest?.('input, select, textarea, [contenteditable]') || panel.matches(':popover-open') ||
-      inviteDialog.open || $('usb-dialog').open || $('setlist-dialog').open) return;
+      inviteDialog.open || library.open || $('setlist-dialog').open) return;
   if (viewer.ink.enabled && (event.ctrlKey || event.metaKey) && /^[zy]$/i.test(event.key)) {
     event.preventDefault();
     if (event.shiftKey || event.key.toLowerCase() === 'y') viewer.ink.redo();

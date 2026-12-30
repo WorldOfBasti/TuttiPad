@@ -11,8 +11,27 @@ npm ci && npm start
 ```
 
 1. Open [TuttiPad](http://127.0.0.1:4173/) in two tabs.
-2. In the first tab, select **Probe leiten** → **Noten öffnen** and choose a PDF.
+2. In the first tab, select **Probe leiten** → **Noten öffnen** → **Vom Gerät auswählen** and choose a PDF.
 3. In the group menu, select **Gleiche PDF folgt**. Turn a page and watch the other tab follow.
+
+## Read from WebDAV
+
+1. Select **Probe leiten** → **Noten öffnen** → **WebDAV hinzufügen**.
+2. Paste the WebDAV folder URL, for example `https://cloud.example.org/remote.php/dav/files/alex/Noten/`. Enter a username and app password if needed. For a [Nextcloud 29+ folder link](https://docs.nextcloud.com/server/stable/developer_manual/client_apis/WebDAV/basic.html#public-shares) ending in `/s/TOKEN`, select **Als Nextcloud-Freigabelink öffnen** and enter the share password if required.
+3. Select **Verbinden**, browse to your starting folder and choose **Diesen Ordner verwenden**. Tap a PDF to share it with the rehearsal (up to 10 MiB).
+
+The leader's browser reads directly from WebDAV. The rehearsal server receives the selected PDF and its name. Players need no cloud account. Use HTTPS for both sites when signing in. Check the WebDAV address before entering a password. The selected server can receive it even when the browser blocks access to the response.
+
+Add a separate library for each account or folder. **Auf diesem Gerät merken** saves the connection for anyone using this browser profile. Otherwise it lasts until reload. Removing a connection leaves the remote files and the last offline score intact.
+
+<details>
+<summary>Allow browser access to WebDAV</summary>
+
+For a separate WebDAV origin, allow the exact TuttiPad origin through CORS. Handle `OPTIONS` without login, allow `PROPFIND` and `GET`, and allow `Depth`, `Authorization` and `X-Requested-With` headers. Include the CORS origin on error responses, too. Use the final folder URL without redirects. Providers that block cross-origin access require a server-side configuration change.
+
+Only anonymous access is available on the Mango’s HTTP page. **USB-Noten** still opens its local library directly.
+
+</details>
 
 <details>
 <summary>IntelliJ IDEA</summary>

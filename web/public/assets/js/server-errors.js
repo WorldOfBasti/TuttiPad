@@ -1,3 +1,5 @@
+export const maxFileBytes = 10 * 1024 * 1024;
+
 // Both servers return English text. Keep the German UI independent of the backend.
 const messages = new Map([
   ['File too large.', 'Datei zu groß.'],
